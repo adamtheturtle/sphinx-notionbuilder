@@ -89,6 +89,12 @@ class UploadStrategy(Enum):
     REPLACE = "replace"
 
 
+class _BlockSyncStage(Enum):
+    PREPARE = "prepare files"
+    APPEND = "append blocks"
+    DELETE = "delete blocks"
+
+
 @beartype
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _BlockSyncPlan:
@@ -97,7 +103,7 @@ class _BlockSyncPlan:
     blocks_to_delete: Sequence[Block]
     blocks_to_upload: Sequence[Block]
     after: Block | None
-    append_before_delete: bool
+    mutation_order: tuple[_BlockSyncStage, _BlockSyncStage]
 
 
 class PageHasSubpagesError(Exception):
@@ -570,7 +576,7 @@ def _diff_sync_plan(
         blocks_to_delete=blocks_to_delete,
         blocks_to_upload=blocks_to_upload,
         after=existing_blocks[prefix_len - 1] if prefix_len > 0 else None,
-        append_before_delete=False,
+        mutation_order=(_BlockSyncStage.DELETE, _BlockSyncStage.APPEND),
     )
 
 
@@ -590,7 +596,7 @@ def _replace_sync_plan(
         blocks_to_delete=existing_blocks,
         blocks_to_upload=local_blocks,
         after=None,
-        append_before_delete=True,
+        mutation_order=(_BlockSyncStage.APPEND, _BlockSyncStage.DELETE),
     )
 
 
@@ -682,20 +688,27 @@ def _sync_blocks(
 
     # Publishing is not atomic. Prepare every file before mutating the live
     # page so a failed upload leaves its old content untouched.
-    _LOGGER.info("Preparing %d blocks for upload", len(plan.blocks_to_upload))
-    prepared_blocks = [
-        _block_with_uploaded_file(block=block, session=session)
-        for block in plan.blocks_to_upload
-    ]
-
-    if plan.append_before_delete:
-        # This order is the safety property of REPLACE: an append failure
-        # leaves the complete old document in place.
-        _append_blocks(page=page, blocks=prepared_blocks, after=plan.after)
-        _delete_blocks(blocks=plan.blocks_to_delete)
-    else:
-        _delete_blocks(blocks=plan.blocks_to_delete)
-        _append_blocks(page=page, blocks=prepared_blocks, after=plan.after)
+    stage = _BlockSyncStage.PREPARE
+    try:
+        _LOGGER.info(
+            "Preparing %d blocks for upload", len(plan.blocks_to_upload)
+        )
+        prepared_blocks = [
+            _block_with_uploaded_file(block=block, session=session)
+            for block in plan.blocks_to_upload
+        ]
+        for stage in plan.mutation_order:
+            if stage is _BlockSyncStage.APPEND:
+                _append_blocks(
+                    page=page, blocks=prepared_blocks, after=plan.after
+                )
+            else:
+                _delete_blocks(blocks=plan.blocks_to_delete)
+    except Exception as exc:
+        exc.add_note(
+            f"Notion {strategy.value} sync failed during: {stage.value}"
+        )
+        raise
 
 
 @beartype
