@@ -1495,7 +1495,10 @@ def test_cloudflare_waf_block(
         ),
         pytest.raises(
             expected_exception=CloudflareWAFBlockError,
-            match=f"^{re.escape(pattern=expected)}$",
+            match=(
+                f"^{re.escape(pattern=expected)}"
+                "\nNotion diff sync failed during: append blocks$"
+            ),
         ),
     ):
         _ = notion_upload.upload_to_notion(
