@@ -90,6 +90,8 @@ class UploadStrategy(Enum):
 
 
 class _BlockSyncStage(Enum):
+    """Identify the operation reached by a block synchronization."""
+
     PREPARE = "prepare files"
     APPEND = "append blocks"
     DELETE = "delete blocks"
