@@ -67,6 +67,7 @@ dev = [
     "doccmd==2026.9.16.1",
     "freezegun==1.5.5",
     "furo==2025.12.19",
+    "import-linter==2.17",
     "interrogate==1.7.0",
     "mypy==2.4.1",
     "mypy-pytest-parametrize==2026.10.5.1",
@@ -546,3 +547,23 @@ whitelines = 1
 [tool.no_defaults]
 private_only = true
 per_file_enforcement."tests/**" = "all"
+
+[tool.importlinter]
+root_packages = [
+    "sphinx_notion",
+    "_notion_scripts",
+]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+id = "builder-without-cli"
+name = "The Notion builder and upload library stay independent of the CLI"
+type = "forbidden"
+source_modules = [
+    "sphinx_notion",
+]
+forbidden_modules = [
+    "_notion_scripts",
+    "click",
+    "cloup",
+]
