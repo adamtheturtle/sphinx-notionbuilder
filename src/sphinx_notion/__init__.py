@@ -426,7 +426,7 @@ def _role_text_content(role_args: tuple[_RoleArgument, ...]) -> str:
 
 
 @beartype
-def _notion_mention_user_role(
+def _notion_mention_user_role(  # noqa: NTR001
     *role_args: _RoleArgument,
     **role_kwargs: _RoleKeywordArgument,
 ) -> tuple[list[nodes.Node], list[nodes.system_message]]:
@@ -441,7 +441,7 @@ def _notion_mention_user_role(
 
 
 @beartype
-def _notion_mention_page_role(
+def _notion_mention_page_role(  # noqa: NTR001
     *role_args: _RoleArgument,
     **role_kwargs: _RoleKeywordArgument,
 ) -> tuple[list[nodes.Node], list[nodes.system_message]]:
@@ -456,7 +456,7 @@ def _notion_mention_page_role(
 
 
 @beartype
-def _notion_mention_database_role(
+def _notion_mention_database_role(  # noqa: NTR001
     *role_args: _RoleArgument,
     **role_kwargs: _RoleKeywordArgument,
 ) -> tuple[list[nodes.Node], list[nodes.system_message]]:
@@ -471,7 +471,7 @@ def _notion_mention_database_role(
 
 
 @beartype
-def _notion_mention_date_role(
+def _notion_mention_date_role(  # noqa: NTR001
     *role_args: _RoleArgument,
     **role_kwargs: _RoleKeywordArgument,
 ) -> tuple[list[nodes.Node], list[nodes.system_message]]:
