@@ -126,8 +126,8 @@ hooks = [
     additional_dependencies = ["uv==0.11.7"],
     types = ["python"],
     files = { glob = ["tests/**/*.py", "conftest.py"] },
-    stages = ["manual"],
-    groups = ["patch-linter"],
+    stages = ["pre-commit"],
+    groups = ["lint-pre-commit"],
   },
   {
     id = "actionlint",
