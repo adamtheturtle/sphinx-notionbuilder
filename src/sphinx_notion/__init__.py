@@ -295,76 +295,59 @@ class _LinkToPageNode(nodes.Element):
 
 
 @beartype
-class _MentionUserNode(nodes.Inline, nodes.TextElement):
+class _MentionNode(nodes.Inline, nodes.TextElement):
+    """A mention created from role text or copied by Docutils."""
+
+    attribute: ClassVar[str]
+    prefix: ClassVar[str] = ""
+
+    def __init__(
+        self, rawsource: str, *role_text: str, **attributes: object
+    ) -> None:
+        """Convert role text and preserve attributes on copies."""
+        if not role_text:
+            super().__init__(rawsource, "", **attributes)
+            return
+        (text,) = role_text
+        super().__init__(
+            rawsource, f"{self.prefix}{text}" if text else "", **attributes
+        )
+        if text:
+            self.attributes[self.attribute] = self._value(text)
+
+    def _value(self, text: str, /) -> UUID | dt.date:
+        """Parse the attribute value for the mention."""
+        return UUID(hex=text)
+
+
+class _MentionUserNode(_MentionNode):
     """Custom node for Notion user mentions."""
 
-    def __init__(
-        self,
-        rawsource: str = "",
-        text: str = "",
-        *children: nodes.Node,
-        **attributes: object,
-    ) -> None:
-        """Create a mention from role text, preserving attributes on copies."""
-        super().__init__(
-            rawsource,
-            f"@{text}" if bool(text) else "",
-            *children,
-            **attributes,
-        )
-        if bool(text):
-            self.attributes["user_id"] = UUID(hex=text)
+    attribute = "user_id"
+    prefix = "@"
 
 
-@beartype
-class _MentionPageNode(nodes.Inline, nodes.TextElement):
+class _MentionPageNode(_MentionNode):
     """Custom node for Notion page mentions."""
 
-    def __init__(
-        self,
-        rawsource: str = "",
-        text: str = "",
-        *children: nodes.Node,
-        **attributes: object,
-    ) -> None:
-        """Create a mention from role text, preserving attributes on copies."""
-        super().__init__(rawsource, text, *children, **attributes)
-        if bool(text):
-            self.attributes["page_id"] = UUID(hex=text)
+    attribute = "page_id"
 
 
-@beartype
-class _MentionDatabaseNode(nodes.Inline, nodes.TextElement):
+class _MentionDatabaseNode(_MentionNode):
     """Custom node for Notion database mentions."""
 
-    def __init__(
-        self,
-        rawsource: str = "",
-        text: str = "",
-        *children: nodes.Node,
-        **attributes: object,
-    ) -> None:
-        """Create a mention from role text, preserving attributes on copies."""
-        super().__init__(rawsource, text, *children, **attributes)
-        if bool(text):
-            self.attributes["database_id"] = UUID(hex=text)
+    attribute = "database_id"
 
 
-@beartype
-class _MentionDateNode(nodes.Inline, nodes.TextElement):
+class _MentionDateNode(_MentionNode):
     """Custom node for Notion date mentions."""
 
-    def __init__(
-        self,
-        rawsource: str = "",
-        text: str = "",
-        *children: nodes.Node,
-        **attributes: object,
-    ) -> None:
-        """Create a mention from role text, preserving attributes on copies."""
-        super().__init__(rawsource, text, *children, **attributes)
-        if bool(text):
-            self.attributes["date"] = dt.date.fromisoformat(text)
+    attribute = "date"
+
+    @override
+    def _value(self, text: str, /) -> dt.date:
+        """Parse the date specified by the role."""
+        return dt.date.fromisoformat(text)
 
 
 @beartype
