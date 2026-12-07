@@ -65,7 +65,6 @@ dev = [
     "doc8==2.0.0",
     "doc8-inline-markup==2026.11.18.3",
     "doccmd==2026.9.16.1",
-    "flake8==7.5.0",
     "freezegun==1.5.5",
     "furo==2025.12.19",
     "import-linter==2.17",
