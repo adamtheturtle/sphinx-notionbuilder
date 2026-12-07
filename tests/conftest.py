@@ -1,10 +1,8 @@
 """Configuration for ``pytest``."""
 
 import json
-import os
 from collections.abc import Iterator
 from pathlib import Path
-from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -60,11 +58,11 @@ def fixture_mock_api_base_url_fixture(
 
 
 @pytest.fixture(name="notion_token")
-def fixture_notion_token() -> Iterator[str]:
+def fixture_notion_token(*, monkeypatch: pytest.MonkeyPatch) -> str:
     """Provide a token in environment variables for Ultimate Notion."""
     token = uuid4().hex
-    with patch.dict(in_dict=os.environ, values={"NOTION_TOKEN": token}):
-        yield token
+    monkeypatch.setenv(name="NOTION_TOKEN", value=token)
+    return token
 
 
 @pytest.fixture(name="notion_session")
