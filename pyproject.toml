@@ -73,6 +73,7 @@ dev = [
     "mypy-pytest-parametrize==2026.10.5.1",
     "mypy-strict-kwargs==2026.10.19",
     "no-defaults==2026.9.1",
+    "no-tuple-returns==2026.12.6",
     "prek==0.5.12",
     "pydocstringformatter==1.0.0",
     "pydocstyle==6.3",
@@ -189,6 +190,7 @@ lint.unfixable = [
 lint.external = [
     "KW001",
     "NOD",
+    "NTR",
 ]
 lint.flake8-tidy-imports.banned-api."operator.attrgetter".msg = "operator.attrgetter is banned: use a lambda instead."
 lint.flake8-tidy-imports.banned-api."typing.cast".msg = """\

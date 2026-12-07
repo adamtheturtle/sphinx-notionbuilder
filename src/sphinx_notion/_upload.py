@@ -540,7 +540,7 @@ def _block_with_uploaded_file(*, block: Block, session: Session) -> Block:
 
 
 @beartype
-def _diff_sync_plan(
+def _diff_sync_plan(  # noqa: NTR001
     *,
     existing_blocks: Sequence[Block],
     local_blocks: Sequence[Block],
@@ -583,7 +583,7 @@ def _diff_sync_plan(
 
 
 @beartype
-def _replace_sync_plan(
+def _replace_sync_plan(  # noqa: NTR001
     *,
     existing_blocks: Sequence[Block],
     local_blocks: Sequence[Block],
