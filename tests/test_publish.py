@@ -159,6 +159,7 @@ def _configure_mock_session(
     """Use the test API session when the Sphinx build publishes."""
 
     def session_factory(_app: SphinxTestApp, base_url: str) -> Session:
+        """Open the SDK session for the test API selected by Sphinx."""
         return open_mock_session(
             base_url=base_url, token=token, directory=directory
         )
