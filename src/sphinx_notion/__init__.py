@@ -309,11 +309,8 @@ class _MentionNode(nodes.Inline, nodes.TextElement):
             super().__init__(rawsource, "", **attributes)
             return
         (text,) = role_text
-        super().__init__(
-            rawsource, f"{self.prefix}{text}" if text else "", **attributes
-        )
-        if text:
-            self.attributes[self.attribute] = self._value(text)
+        super().__init__(rawsource, f"{self.prefix}{text}", **attributes)
+        self.attributes[self.attribute] = self._value(text)
 
     def _value(self, text: str, /) -> UUID | dt.date:
         """Parse the attribute value for the mention."""
