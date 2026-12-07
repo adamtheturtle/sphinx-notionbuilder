@@ -104,7 +104,7 @@ dev = [
     "sphinx-tabs>=3.5.0",
     "sphinxcontrib-spelling==8.0.2",
     "sphinxcontrib-text-styles==0.2.1",
-    "strict-kwargs==2026.12.7.post2",
+    "strict-kwargs==2026.12.7.post4",
     "towncrier==26.9.0",
     "ty==1.1.0",
     "types-docutils==0.23.0.20261122",
@@ -524,8 +524,7 @@ ignore_names = [
 ]
 
 [tool.strict_kwargs]
-require_keyword_only_dataclasses = true
-require_explicit_parameter_kinds = true
+select = [ "ALL" ]
 definition_paths = [ "src/sphinx_notion/_upload.py" ]
 # ``url2pathname`` had its parameter renamed from ``pathname`` to ``url`` in
 # Python 3.14 (https://github.com/python/cpython/issues/127065), so we cannot
