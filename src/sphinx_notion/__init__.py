@@ -296,21 +296,22 @@ class _LinkToPageNode(nodes.Element):
 
 @beartype
 class _MentionNode(nodes.Inline, nodes.TextElement):
-    """A mention created by a Docutils role."""
+    """A mention created by an inline markup role."""
 
     attribute: ClassVar[str]
     prefix: ClassVar[str] = ""
 
     def resolve(self) -> None:
         """Use the role text to populate the rendered mention."""
-        text = self.astext()
-        self.attributes[self.attribute] = self._value(text)
+        role_text = self.astext()
+        self.attributes[self.attribute] = self._value(role_text)
         self.children.clear()
-        self += nodes.Text(data=f"{self.prefix}{text}")
+        self += nodes.Text(data=f"{self.prefix}{role_text}")
 
-    def _value(self, text: str, /) -> UUID | dt.date:
+    @staticmethod
+    def _value(role_text: str, /) -> UUID | dt.date:
         """Parse the attribute value for the mention."""
-        return UUID(hex=text)
+        return UUID(hex=role_text)
 
 
 class _MentionUserNode(_MentionNode):
@@ -337,10 +338,11 @@ class _MentionDateNode(_MentionNode):
 
     attribute = "date"
 
+    @staticmethod
     @override
-    def _value(self, text: str, /) -> dt.date:
+    def _value(role_text: str, /) -> dt.date:
         """Parse the date specified by the role."""
-        return dt.date.fromisoformat(text)
+        return dt.date.fromisoformat(role_text)
 
 
 @beartype
