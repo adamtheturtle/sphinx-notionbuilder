@@ -49,3 +49,5 @@ linkcheck_ignore = [
     r"https://example\.com/?",
     r"https://www\.example\.com/.*",
 ]
+
+coverage_modules = ["_notion_scripts", "sphinx_notion"]

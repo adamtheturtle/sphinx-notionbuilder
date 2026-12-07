@@ -390,6 +390,7 @@ ignore_names = [
     # Notion rich text annotations
     "bold",
     "copybutton_exclude",
+    "coverage_modules",
     "depart_*",
     # Docutils translator
     "dispatch_visit",
