@@ -13,6 +13,7 @@ import anstrip
 import pytest
 import ultimate_notion.blocks as uno_blocks
 from beartype import beartype
+from docutils import nodes
 from sphinx.errors import SphinxError
 from sphinx.testing.util import SphinxTestApp
 from ultimate_notion import Emoji
@@ -5689,7 +5690,7 @@ def test_notion_mention_user(
         )
     ]
 
-    _ = _assert_rst_converts_to_notion_objects(
+    app = _assert_rst_converts_to_notion_objects(
         rst_content=rst_content,
         expected_blocks=expected_blocks,
         make_app=make_app,
@@ -5699,6 +5700,17 @@ def test_notion_mention_user(
         conf_py_content="",
         confoverrides=None,
     )
+
+    doctree = app.env.get_doctree(docname="index")
+    (node,) = (
+        node
+        for node in doctree.findall(condition=nodes.TextElement)
+        if "user_id" in node
+    )
+    shallow = node.copy()
+    deep = node.deepcopy()
+    assert shallow["user_id"] == deep["user_id"] == user_ref.id
+    assert deep.astext() == f"@{test_user_id}"
 
 
 def test_notion_mention_page(

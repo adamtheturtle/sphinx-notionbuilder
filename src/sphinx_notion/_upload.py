@@ -105,7 +105,7 @@ class _BlockSyncPlan:
     blocks_to_delete: Sequence[Block]
     blocks_to_upload: Sequence[Block]
     after: Block | None
-    mutation_order: tuple[_BlockSyncStage, _BlockSyncStage]
+    append_first: bool
 
 
 class PageHasSubpagesError(Exception):
@@ -540,7 +540,7 @@ def _block_with_uploaded_file(*, block: Block, session: Session) -> Block:
 
 
 @beartype
-def _diff_sync_plan(  # noqa: NTR001
+def _diff_sync_plan(
     *,
     existing_blocks: Sequence[Block],
     local_blocks: Sequence[Block],
@@ -578,12 +578,12 @@ def _diff_sync_plan(  # noqa: NTR001
         blocks_to_delete=blocks_to_delete,
         blocks_to_upload=blocks_to_upload,
         after=existing_blocks[prefix_len - 1] if prefix_len > 0 else None,
-        mutation_order=(_BlockSyncStage.DELETE, _BlockSyncStage.APPEND),
+        append_first=False,
     )
 
 
 @beartype
-def _replace_sync_plan(  # noqa: NTR001
+def _replace_sync_plan(
     *,
     existing_blocks: Sequence[Block],
     local_blocks: Sequence[Block],
@@ -598,7 +598,7 @@ def _replace_sync_plan(  # noqa: NTR001
         blocks_to_delete=existing_blocks,
         blocks_to_upload=local_blocks,
         after=None,
-        mutation_order=(_BlockSyncStage.APPEND, _BlockSyncStage.DELETE),
+        append_first=True,
     )
 
 
@@ -699,7 +699,12 @@ def _sync_blocks(
             _block_with_uploaded_file(block=block, session=session)
             for block in plan.blocks_to_upload
         ]
-        for stage in plan.mutation_order:
+        mutations = (
+            (_BlockSyncStage.APPEND, _BlockSyncStage.DELETE)
+            if plan.append_first
+            else (_BlockSyncStage.DELETE, _BlockSyncStage.APPEND)
+        )
+        for stage in mutations:
             if stage is _BlockSyncStage.APPEND:
                 _append_blocks(
                     page=page, blocks=prepared_blocks, after=plan.after

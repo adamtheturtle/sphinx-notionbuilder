@@ -27,7 +27,7 @@ from beartype.door import TypeHint
 from docutils import nodes
 from docutils.nodes import NodeVisitor
 from docutils.parsers.rst import directives as rst_directives
-from docutils.parsers.rst.states import Inliner
+from docutils.parsers.rst.roles import GenericRole
 from sphinx import addnodes
 from sphinx.application import Sphinx
 from sphinx.builders.text import TextBuilder
@@ -295,23 +295,54 @@ class _LinkToPageNode(nodes.Element):
 
 
 @beartype
-class _MentionUserNode(nodes.Inline, nodes.TextElement):
+class _MentionNode(nodes.Inline, nodes.TextElement):
+    """A mention created by an inline markup role."""
+
+    attribute: ClassVar[str]
+    prefix: ClassVar[str] = ""
+
+    def resolve(self) -> None:
+        """Use the role text to populate the rendered mention."""
+        role_text = self.astext()
+        self.attributes[self.attribute] = self._value(role_text)
+        self.children.clear()
+        self += nodes.Text(data=f"{self.prefix}{role_text}")
+
+    @staticmethod
+    def _value(role_text: str, /) -> UUID | dt.date:
+        """Parse the attribute value for the mention."""
+        return UUID(hex=role_text)
+
+
+class _MentionUserNode(_MentionNode):
     """Custom node for Notion user mentions."""
 
+    attribute = "user_id"
+    prefix = "@"
 
-@beartype
-class _MentionPageNode(nodes.Inline, nodes.TextElement):
+
+class _MentionPageNode(_MentionNode):
     """Custom node for Notion page mentions."""
 
+    attribute = "page_id"
 
-@beartype
-class _MentionDatabaseNode(nodes.Inline, nodes.TextElement):
+
+class _MentionDatabaseNode(_MentionNode):
     """Custom node for Notion database mentions."""
 
+    attribute = "database_id"
 
-@beartype
-class _MentionDateNode(nodes.Inline, nodes.TextElement):
+
+class _MentionDateNode(_MentionNode):
     """Custom node for Notion date mentions."""
+
+    attribute = "date"
+
+    @staticmethod
+    @override
+    def _value(role_text: str, /) -> dt.date:
+        """Parse the date specified by the role."""
+        return dt.date.fromisoformat(role_text)
 
 
 @beartype
@@ -411,78 +442,6 @@ class _NotionHtmlDirective(sphinx_docutils.SphinxDirective):
         paragraph = nodes.paragraph()
         paragraph += reference
         return [paragraph]
-
-
-type _RoleKeywordArgument = dict[str, object] | Sequence[str] | None
-type _RoleArgument = str | int | Inliner | _RoleKeywordArgument
-
-
-@beartype
-def _role_text_content(role_args: tuple[_RoleArgument, ...]) -> str:
-    """Extract text content from parser role callback arguments."""
-    text_content = role_args[2]
-    assert isinstance(text_content, str)
-    return text_content
-
-
-@beartype
-def _notion_mention_user_role(  # noqa: NTR001
-    *role_args: _RoleArgument,
-    **role_kwargs: _RoleKeywordArgument,
-) -> tuple[list[nodes.Node], list[nodes.system_message]]:
-    """Create a Notion user mention role."""
-    del role_kwargs
-    text_content = _role_text_content(role_args=role_args)
-    user_uuid = UUID(hex=text_content)
-    node = _MentionUserNode()
-    node.attributes["user_id"] = user_uuid
-    node += nodes.Text(data=f"@{text_content}")
-    return [node], []
-
-
-@beartype
-def _notion_mention_page_role(  # noqa: NTR001
-    *role_args: _RoleArgument,
-    **role_kwargs: _RoleKeywordArgument,
-) -> tuple[list[nodes.Node], list[nodes.system_message]]:
-    """Create a Notion page mention role."""
-    del role_kwargs
-    text_content = _role_text_content(role_args=role_args)
-    page_uuid = UUID(hex=text_content)
-    node = _MentionPageNode()
-    node.attributes["page_id"] = page_uuid
-    node += nodes.Text(data=text_content)
-    return [node], []
-
-
-@beartype
-def _notion_mention_database_role(  # noqa: NTR001
-    *role_args: _RoleArgument,
-    **role_kwargs: _RoleKeywordArgument,
-) -> tuple[list[nodes.Node], list[nodes.system_message]]:
-    """Create a Notion database mention role."""
-    del role_kwargs
-    text_content = _role_text_content(role_args=role_args)
-    database_uuid = UUID(hex=text_content)
-    node = _MentionDatabaseNode()
-    node.attributes["database_id"] = database_uuid
-    node += nodes.Text(data=text_content)
-    return [node], []
-
-
-@beartype
-def _notion_mention_date_role(  # noqa: NTR001
-    *role_args: _RoleArgument,
-    **role_kwargs: _RoleKeywordArgument,
-) -> tuple[list[nodes.Node], list[nodes.system_message]]:
-    """Create a Notion date mention role."""
-    del role_kwargs
-    text_content = _role_text_content(role_args=role_args)
-    date_obj = dt.date.fromisoformat(text_content)
-    node = _MentionDateNode()
-    node.attributes["date"] = date_obj
-    node += nodes.Text(data=text_content)
-    return [node], []
 
 
 @beartype
@@ -2843,20 +2802,36 @@ def _notion_register_mention_roles(
     del app
     sphinx_docutils.register_role(
         name="notion-mention-user",
-        role=_notion_mention_user_role,
+        role=GenericRole(
+            role_name="notion-mention-user", node_class=_MentionUserNode
+        ),
     )
     sphinx_docutils.register_role(
         name="notion-mention-page",
-        role=_notion_mention_page_role,
+        role=GenericRole(
+            role_name="notion-mention-page", node_class=_MentionPageNode
+        ),
     )
     sphinx_docutils.register_role(
         name="notion-mention-database",
-        role=_notion_mention_database_role,
+        role=GenericRole(
+            role_name="notion-mention-database",
+            node_class=_MentionDatabaseNode,
+        ),
     )
     sphinx_docutils.register_role(
         name="notion-mention-date",
-        role=_notion_mention_date_role,
+        role=GenericRole(
+            role_name="notion-mention-date", node_class=_MentionDateNode
+        ),
     )
+
+
+@beartype
+def _resolve_mentions(_: Sphinx, doctree: nodes.document) -> None:
+    """Populate mention nodes before the document is translated."""
+    for node in list(doctree.findall(condition=_MentionNode)):
+        node.resolve()
 
 
 @beartype
@@ -3280,6 +3255,8 @@ def setup(app: Sphinx) -> ExtensionMetadata:
         event="builder-inited",
         callback=_notion_register_mention_roles,
     )
+
+    _ = app.connect(event="doctree-read", callback=_resolve_mentions)
 
     _ = app.connect(event="builder-inited", callback=_make_static_dir)
 
