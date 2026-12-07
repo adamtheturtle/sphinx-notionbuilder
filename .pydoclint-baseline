@@ -1,0 +1,6 @@
+src/sphinx_notion/_upload.py
+    DOC101: Function `upload_to_notion`: Docstring contains fewer arguments than in function signature.
+    DOC103: Function `upload_to_notion`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [allow_subpages: bool, blocks: Sequence[Block], cancel_on_discussion: bool, cover_path: Path | None, cover_url: str | None, icon: str | None, page_id: str | None, parent_database_id: str | None, parent_page_id: str | None, session: Session, strategy: UploadStrategy, title: str].
+    DOC201: Function `upload_to_notion` does not have a return section in docstring
+    DOC503: Function `upload_to_notion` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: ['CloudflareWAFBlockError', 'DiscussionsExistError', 'HTTPResponseError', 'PageHasDatabasesError', 'PageHasSubpagesError', 'PageNotFoundError', 'PageTitleAmbiguousError']. Raised exceptions in the body: ['PageHasDatabasesError', 'PageHasSubpagesError', 'PageNotFoundError', 'PageTitleAmbiguousError'].
+--------------------
