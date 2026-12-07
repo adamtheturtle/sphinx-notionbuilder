@@ -7,7 +7,6 @@ from pathlib import Path
 sys.path.insert(0, str(object=Path(__file__).parent))
 
 extensions = [
-    "sphinx.ext.coverage",
     "sphinxcontrib.video",
     "sphinx_iframes",
     "sphinxnotes.strike",
@@ -49,5 +48,3 @@ linkcheck_ignore = [
     r"https://example\.com/?",
     r"https://www\.example\.com/.*",
 ]
-
-coverage_modules = ["_notion_scripts", "sphinx_notion"]
