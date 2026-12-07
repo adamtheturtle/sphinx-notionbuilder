@@ -159,7 +159,7 @@ def _configure_mock_session(
     """Use the test API session when the Sphinx build publishes."""
 
     def session_factory(_app: SphinxTestApp, base_url: str) -> Session:
-        """Open the SDK session for the test API selected by Sphinx."""
+        """Open a Notion session for the test API selected by Sphinx."""
         return open_mock_session(
             base_url=base_url, token=token, directory=directory
         )
@@ -402,7 +402,7 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
 
 @dataclass(frozen=True)
 class _TestPublishedPage:
-    """A page returned by the test uploader."""
+    """A page returned by the test upload callback."""
 
     id: str
     url: str
@@ -473,7 +473,7 @@ def test_publish_toctree_as_page_hierarchy(
         allow_subpages: bool,
         **_kwargs: object,
     ) -> _TestPublishedPage:
-        """Record the document hierarchy passed to the uploader."""
+        """Record the document hierarchy passed to the upload callback."""
         calls.append(
             _UploadCall(
                 page_id=page_id,
