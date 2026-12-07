@@ -773,7 +773,25 @@ def upload_to_notion(
 ) -> Page:
     """Upload documentation to Notion.
 
-    Returns the page that was created or updated.
+    Args:
+        session: The authenticated Notion session.
+        blocks: The blocks to publish.
+        page_id: The existing page to update directly.
+        parent_page_id: The parent page to search or create under.
+        parent_database_id: The parent data source when a parent page is
+            not provided.
+        title: The page title used for lookup or creation.
+        icon: The page icon, if supplied.
+        cover_path: A local cover image to upload.
+        cover_url: A remote cover image URL.
+        cancel_on_discussion: Whether discussions prevent deletion of
+            affected blocks.
+        strategy: The strategy for updating the page blocks.
+        allow_subpages: Whether to update a page containing subpages or
+            databases.
+
+    Returns:
+        The Notion page that was created or updated.
 
     Raises:
         PageNotFoundError: If page_id is given and no page with that ID
