@@ -337,6 +337,7 @@ ignore = [
     ".cursor/**",
     ".git_archival.txt",
     ".prettierrc",
+    ".pydoclint-baseline",
     ".snapperrc.toml",
     ".vale.ini",
     ".vscode",
