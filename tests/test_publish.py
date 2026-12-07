@@ -3,22 +3,22 @@
 import json
 import textwrap
 from collections.abc import Callable
-from http import HTTPStatus
-from io import BytesIO
+from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import patch
 
 import httpx
 import pytest
-import requests
+import responses
 import respx
+from click.testing import CliRunner
 from sphinx.errors import ExtensionError
 from sphinx.testing.util import SphinxTestApp
+from ultimate_notion import Session
 from ultimate_notion.blocks import BulletedItem
 from ultimate_notion.rich_text import text
 from ultimate_notion.utils import serialize_block_with_children
 
+from sphinx_notion import publish_to_notion
 from sphinx_notion._upload import PageHasSubpagesError
 from tests._wiremock import (
     JSONValue,
@@ -27,6 +27,7 @@ from tests._wiremock import (
     json_array,
     json_object,
 )
+from tests.conftest import open_mock_session
 
 
 def test_publish_skips_on_exception(
@@ -152,6 +153,19 @@ def test_publish_skips_when_no_output_file(
     assert "index.json found" in app.warning.getvalue()
 
 
+def _configure_mock_session(
+    *, app: SphinxTestApp, token: str, directory: Path
+) -> None:
+    """Use the test API session when the Sphinx build publishes."""
+
+    def session_factory(_app: SphinxTestApp, base_url: str) -> Session:
+        return open_mock_session(
+            base_url=base_url, token=token, directory=directory
+        )
+
+    _ = app.connect(event="notion-publish-session", callback=session_factory)
+
+
 def test_publish_success(
     *,
     make_app: Callable[..., SphinxTestApp],
@@ -164,7 +178,6 @@ def test_publish_success(
     """A Notion build with notion_publish=True uploads to the mock Notion
     API.
     """
-    del notion_token
     srcdir = tmp_path / "src"
     srcdir.mkdir()
     (srcdir / "conf.py").touch()
@@ -195,7 +208,13 @@ def test_publish_success(
         mock=respx_mock,
         page_id=parent_page_id,
     )
-    app.build()
+    with CliRunner().isolation(
+        env={
+            "NOTION_TOKEN": notion_token,
+            "ULTIMATE_NOTION_CONFIG": str(object=tmp_path / "notion.toml"),
+        },
+    ):
+        app.build()
     assert app.statuscode == 0
     assert (
         count_mock_requests(
@@ -278,7 +297,6 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
     """Upload nested HTML once and reuse it after its signed URL
     changes.
     """
-    del notion_token
     iframe_url = "https://example.com/frame"
     html = b"<p>Interactive artifact</p>"
     guide = tmp_path / "guide"
@@ -343,6 +361,7 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
             "notion_api_base_url": mock_api_base_url,
         },
     )
+    _configure_mock_session(app=app, token=notion_token, directory=tmp_path)
 
     app.build()
 
@@ -364,18 +383,12 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
             _embed_block(block_id=html_block_id, url=refreshed_url)
         )
     )
-    response = requests.Response()
-    response.status_code = HTTPStatus.OK
-    response.raw = BytesIO(initial_bytes=html)
-    with patch.object(
-        target=requests, attribute="get", return_value=response
-    ) as download:
+    with responses.RequestsMock() as downloads:
+        _ = downloads.get(url=refreshed_url, body=html)
         app.build(force_all=True)
 
+        assert len(downloads.calls) == 1
     assert app.statuscode == 0
-    download.assert_called_once_with(
-        url=refreshed_url, stream=True, timeout=10
-    )
     assert root_append.call_count == 1
     assert nested_append.call_count == 1
     assert (
@@ -386,10 +399,30 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
     )
 
 
+@dataclass(frozen=True)
+class _TestPublishedPage:
+    """A page returned by the test uploader."""
+
+    id: str
+    url: str
+
+
+@dataclass(frozen=True)
+class _UploadCall:
+    """Page destinations selected by publication."""
+
+    page_id: str | None
+    parent_page_id: str | None
+    title: str
+    allow_subpages: bool
+
+
 def test_publish_toctree_as_page_hierarchy(
     *,
     make_app: Callable[..., SphinxTestApp],
     tmp_path: Path,
+    notion_token: str,
+    mock_api_base_url: str,
 ) -> None:
     """Each reachable document is published under its parent."""
     srcdir = tmp_path / "src"
@@ -412,60 +445,87 @@ def test_publish_toctree_as_page_hierarchy(
         srcdir=srcdir,
         confoverrides={
             "extensions": ["sphinx_notion"],
-            "notion_publish": True,
+            "notion_publish": False,
+            "notion_api_base_url": mock_api_base_url,
             "notion_page_id": "root-page-id",
             "notion_page_title": "Documentation",
         },
     )
+    _configure_mock_session(app=app, token=notion_token, directory=tmp_path)
+    app.build()
+    assert app.statuscode == 0
+    app.config.notion_publish = True
+
     pages = [
-        SimpleNamespace(id="root-id", url="https://notion.test/root"),
-        SimpleNamespace(id="guide-id", url="https://notion.test/guide"),
-        SimpleNamespace(id="detail-id", url="https://notion.test/detail"),
+        _TestPublishedPage(id="root-id", url="https://notion.test/root"),
+        _TestPublishedPage(id="guide-id", url="https://notion.test/guide"),
+        _TestPublishedPage(id="detail-id", url="https://notion.test/detail"),
+    ]
+    responses_by_call = iter([*pages, pages[0], pages[2], pages[1], pages[0]])
+    calls: list[_UploadCall] = []
+
+    def upload(
+        *,
+        page_id: str | None,
+        parent_page_id: str | None,
+        title: str,
+        allow_subpages: bool,
+        **_kwargs: object,
+    ) -> _TestPublishedPage:
+        """Record the document hierarchy passed to the uploader."""
+        calls.append(
+            _UploadCall(
+                page_id=page_id,
+                parent_page_id=parent_page_id,
+                title=title,
+                allow_subpages=allow_subpages,
+            )
+        )
+        return next(responses_by_call)
+
+    publish_to_notion(app=app, exception=None, upload=upload)
+    assert calls == [
+        _UploadCall(
+            page_id="root-page-id",
+            parent_page_id=None,
+            title="Documentation",
+            allow_subpages=True,
+        ),
+        _UploadCall(
+            page_id=None,
+            parent_page_id="root-id",
+            title="Guide",
+            allow_subpages=True,
+        ),
+        _UploadCall(
+            page_id=None,
+            parent_page_id="guide-id",
+            title="Detail",
+            allow_subpages=False,
+        ),
     ]
 
-    with (
-        patch(target="sphinx_notion.Session"),
-        patch(
-            target="sphinx_notion.upload_to_notion",
-            side_effect=[
-                *pages,
-                pages[0],
-                pages[2],
-                pages[1],
-                pages[0],
-            ],
-        ) as upload,
-    ):
-        app.build()
-        assert app.statuscode == 0
-        assert upload.call_count == len(pages)
-        assert upload.call_args_list[0].kwargs["page_id"] == "root-page-id"
-        assert upload.call_args_list[0].kwargs["allow_subpages"] is True
-        assert upload.call_args_list[1].kwargs["parent_page_id"] == "root-id"
-        assert upload.call_args_list[1].kwargs["title"] == "Guide"
-        assert upload.call_args_list[1].kwargs["allow_subpages"] is True
-        assert upload.call_args_list[2].kwargs["parent_page_id"] == "guide-id"
-        assert upload.call_args_list[2].kwargs["title"] == "Detail"
-        assert upload.call_args_list[2].kwargs["allow_subpages"] is False
+    calls.clear()
+    app.env.toctree_includes["detail"] = ["guide", "index"]
+    publish_to_notion(app=app, exception=None, upload=upload)
+    assert [call.title for call in calls] == [
+        "Documentation",
+        "Detail",
+        "Guide",
+    ]
+    assert [call.parent_page_id for call in calls] == [
+        None,
+        "root-id",
+        "detail-id",
+    ]
 
-        upload.reset_mock()
-        app.env.toctree_includes["detail"] = ["guide", "index"]
-        _ = app.emit("build-finished", None)
-
-        assert upload.call_count == len(pages)
-        assert upload.call_args_list[1].kwargs["parent_page_id"] == "root-id"
-        assert upload.call_args_list[1].kwargs["title"] == "Detail"
-        assert upload.call_args_list[2].kwargs["parent_page_id"] == "detail-id"
-        assert upload.call_args_list[2].kwargs["title"] == "Guide"
-
-        upload.reset_mock()
-        app.env.toctree_includes["detail"] = list[str]()
-        app.env.toctree_includes["index"].append("guide")
-        (Path(app.outdir) / "guide.json").unlink()
-        _ = app.emit("build-finished", None)
-
-        assert upload.call_count == 1
-        assert "No guide.json found" in app.warning.getvalue()
+    calls.clear()
+    app.env.toctree_includes["detail"] = list[str]()
+    app.env.toctree_includes["index"].append("guide")
+    (Path(app.outdir) / "guide.json").unlink()
+    publish_to_notion(app=app, exception=None, upload=upload)
+    assert len(calls) == 1
+    assert "No guide.json found" in app.warning.getvalue()
 
 
 def test_publish_replace_strategy(
@@ -478,7 +538,6 @@ def test_publish_replace_strategy(
     tmp_path: Path,
 ) -> None:
     """Automatic publishing passes its configured replace strategy."""
-    del notion_token
     srcdir = tmp_path / "src"
     srcdir.mkdir()
     (srcdir / "conf.py").touch()
@@ -498,6 +557,7 @@ def test_publish_replace_strategy(
             "notion_upload_strategy": "replace",
         },
     )
+    _configure_mock_session(app=app, token=notion_token, directory=tmp_path)
     append_url_path = f"/v1/blocks/{parent_page_id}/children"
     delete_url_path = "/v1/blocks/c02fc1d3-db8b-45c5-a222-27595b15aea7"
     before_append_count = count_mock_requests(
@@ -541,7 +601,6 @@ def test_publish_propagates_error(
     tmp_path: Path,
 ) -> None:
     """A Notion build with a failing upload propagates the error."""
-    del notion_token
     srcdir = tmp_path / "src"
     srcdir.mkdir()
     (srcdir / "conf.py").touch()
@@ -557,6 +616,7 @@ def test_publish_propagates_error(
             "notion_api_base_url": mock_api_base_url,
         },
     )
+    _configure_mock_session(app=app, token=notion_token, directory=tmp_path)
     with pytest.raises(expected_exception=ExtensionError) as exc_info:
         app.build()
     assert isinstance(exc_info.value.__cause__, PageHasSubpagesError)

@@ -1,10 +1,9 @@
 """Tests for the upload script."""
 
 import json
-import logging
 from pathlib import Path
-from unittest.mock import patch
 
+import httpx
 import pytest
 import respx
 from click.testing import CliRunner, Result
@@ -15,8 +14,11 @@ from ultimate_notion.blocks import (
 from ultimate_notion.rich_text import text
 
 from _notion_scripts.upload import main  # pylint: disable=import-private-name
-from sphinx_notion._upload import PageTitleAmbiguousError
-from tests._wiremock import count_page_metadata_clear_requests
+from tests._wiremock import (
+    count_page_metadata_clear_requests,
+    json_object,
+    preferred_route,
+)
 
 type _JSONValue = (
     bool | int | float | str | list[_JSONValue] | dict[str, _JSONValue] | None
@@ -45,6 +47,7 @@ def _invoke_upload(
     cancel_on_discussion: bool,
     page_id: str | None,
     strategy: str | None,
+    notion_token: str,
 ) -> Result:
     """Invoke the upload CLI against the mock Notion API."""
     runner = CliRunner()
@@ -67,6 +70,12 @@ def _invoke_upload(
     return runner.invoke(
         cli=main,
         args=arguments,
+        env={
+            "NOTION_TOKEN": notion_token,
+            "ULTIMATE_NOTION_CONFIG": str(
+                object=blocks_file.parent / "notion.toml"
+            ),
+        },
         catch_exceptions=False,
     )
 
@@ -131,6 +140,12 @@ def test_upload_success(
             "--notification-mode",
             "default",
         ],
+        env={
+            "NOTION_TOKEN": notion_token,
+            "ULTIMATE_NOTION_CONFIG": str(
+                object=blocks_file.parent / "notion.toml"
+            ),
+        },
         catch_exceptions=False,
     )
 
@@ -158,6 +173,7 @@ def test_upload_replace_strategy_success(
     )
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id=parent_page_id,
         mock_api_base_url=mock_api_base_url,
@@ -187,6 +203,7 @@ def test_upload_page_has_subpages_error(
     )
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id="aaaa0000-0000-0000-0000-000000000001",
         mock_api_base_url=mock_api_base_url,
@@ -213,6 +230,7 @@ def test_upload_page_has_databases_error(
     )
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id="bbbb0000-0000-0000-0000-000000000001",
         mock_api_base_url=mock_api_base_url,
@@ -241,6 +259,7 @@ def test_upload_discussions_exist_error(
     )
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id="cccc0000-0000-0000-0000-000000000001",
         mock_api_base_url=mock_api_base_url,
@@ -275,6 +294,7 @@ def test_upload_with_page_id(
         page_id=parent_page_id,
     )
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id=None,
         mock_api_base_url=mock_api_base_url,
@@ -299,12 +319,14 @@ def test_upload_with_page_id(
 
 def test_upload_without_page_id_or_parent(
     *,
+    notion_token: str,
     tmp_path: Path,
 ) -> None:
     """Title matching requires a parent page or database."""
     blocks_file = _write_blocks_file(tmp_path=tmp_path, block_dicts=[])
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id=None,
         mock_api_base_url="https://example.invalid",
@@ -320,27 +342,13 @@ def test_upload_without_page_id_or_parent(
 
 def test_upload_page_not_found_error(
     *,
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     mock_api_base_url: str,
     notion_token: str,
     parent_page_id: str,
     tmp_path: Path,
 ) -> None:
     """A useful error is shown when no page with the given ID exists."""
-    # The missing page triggers WARNING logs from ``notion_client`` and
-    # ``ultimate_notion``. With ``log_cli`` enabled, the live-log handler in
-    # ``pytest`` suspends and resumes global capture for WARNING records,
-    # which replaces ``sys.stderr`` mid-invocation and breaks the stream
-    # capture of ``CliRunner``.  Silence the loggers so ``result.output``
-    # stays intact.  ``notion_client`` resets its own logger level on every
-    # client construction, so disable it rather than lowering its level.
-    monkeypatch.setattr(
-        target=logging.getLogger(name="notion_client"),
-        name="disabled",
-        value=True,
-    )
-    caplog.set_level(level=logging.ERROR, logger="ultimate_notion.session")
     assert notion_token != ""
     blocks_file = _write_blocks_file(
         tmp_path=tmp_path,
@@ -350,6 +358,7 @@ def test_upload_page_not_found_error(
     )
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id=parent_page_id,
         mock_api_base_url=mock_api_base_url,
@@ -359,9 +368,8 @@ def test_upload_page_not_found_error(
     )
 
     assert result.exit_code == 1
-    assert (
-        "No page found with ID '40400000-0000-0000-0000-000000000404'."
-        in result.output
+    assert "No page found with ID '40400000-0000-0000-0000-000000000404'." in (
+        result.stderr + capsys.readouterr().err
     )
 
 
@@ -369,6 +377,7 @@ def test_upload_ambiguous_title_error(
     *,
     mock_api_base_url: str,
     notion_token: str,
+    respx_mock: respx.MockRouter,
     parent_page_id: str,
     tmp_path: Path,
 ) -> None:
@@ -380,18 +389,51 @@ def test_upload_ambiguous_title_error(
         "Use --page-id to select the page to update."
     )
 
-    with patch(
-        target="_notion_scripts.upload.upload_to_notion",
-        side_effect=PageTitleAmbiguousError(message),
-    ):
-        result = _invoke_upload(
-            blocks_file=blocks_file,
-            parent_page_id=parent_page_id,
-            mock_api_base_url=mock_api_base_url,
-            cancel_on_discussion=False,
-            page_id=None,
-            strategy=None,
+    pages_url = f"{mock_api_base_url}/v1/pages"
+    source: object = httpx.get(url=f"{pages_url}/{parent_page_id}").json()
+    original = json_object(value=source)
+    ids = [
+        "11111111-2222-3333-4444-555555555551",
+        "11111111-2222-3333-4444-555555555552",
+    ]
+    for identifier in ids:
+        _ = respx_mock.get(url=f"{pages_url}/{identifier}").respond(
+            json={**original, "id": identifier}
         )
-
+        _ = respx_mock.get(
+            url=f"{pages_url}/{identifier.replace('-', '')}"
+        ).respond(json={**original, "id": identifier})
+    _ = preferred_route(
+        mock=respx_mock,
+        method="GET",
+        url=f"{mock_api_base_url}/v1/blocks/{parent_page_id}/children",
+    ).respond(
+        json={
+            "object": "list",
+            "results": [
+                {
+                    "object": "block",
+                    "id": identifier,
+                    "type": "child_page",
+                    "child_page": {"title": "Upload Title"},
+                    "has_children": False,
+                }
+                for identifier in ids
+            ],
+            "has_more": False,
+            "next_cursor": None,
+            "type": "block",
+            "block": {},
+        }
+    )
+    result = _invoke_upload(
+        notion_token=notion_token,
+        blocks_file=blocks_file,
+        parent_page_id=parent_page_id,
+        mock_api_base_url=mock_api_base_url,
+        cancel_on_discussion=False,
+        page_id=None,
+        strategy=None,
+    )
     assert result.exit_code == 1
     assert result.output == f"Error: {message}\n"
