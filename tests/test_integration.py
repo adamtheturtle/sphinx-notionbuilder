@@ -510,29 +510,31 @@ def test_subscript_and_superscript_preserve_child_formatting(
     tmp_path: Path,
 ) -> None:
     """Subscript and superscript preserve nested rich text formatting."""
-    conf_py_content = """
-from docutils import nodes
+    conf_py_content = textwrap.dedent(
+        text="""
+        from docutils import nodes
 
-def setup(app):
-    def nested_subscript(
-        name, rawtext, text, lineno, inliner, options={}, content=[]
-    ):
-        del name, lineno, inliner, options, content
-        node = nodes.subscript(rawtext)
-        node += nodes.strong(rawtext, text)
-        return [node], []
+        def setup(app):
+            def nested_subscript(
+                name, rawtext, text, lineno, inliner, options={}, content=[]
+            ):
+                del name, lineno, inliner, options, content
+                node = nodes.subscript(rawtext)
+                node += nodes.strong(rawtext, text)
+                return [node], []
 
-    def nested_superscript(
-        name, rawtext, text, lineno, inliner, options={}, content=[]
-    ):
-        del name, lineno, inliner, options, content
-        node = nodes.superscript(rawtext)
-        node += nodes.emphasis(rawtext, text)
-        return [node], []
+            def nested_superscript(
+                name, rawtext, text, lineno, inliner, options={}, content=[]
+            ):
+                del name, lineno, inliner, options, content
+                node = nodes.superscript(rawtext)
+                node += nodes.emphasis(rawtext, text)
+                return [node], []
 
-    app.add_role('nested-sub', nested_subscript)
-    app.add_role('nested-sup', nested_superscript)
-"""
+            app.add_role('nested-sub', nested_subscript)
+            app.add_role('nested-sup', nested_superscript)
+    """
+    )
     rst_content = """
         Nested :nested-sub:`bold` and :nested-sup:`italic` text.
     """

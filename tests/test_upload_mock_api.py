@@ -6,6 +6,7 @@ import subprocess
 import sys
 from http import HTTPStatus
 from pathlib import Path
+from textwrap import dedent
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -754,7 +755,8 @@ def test_ambiguous_title_is_identical_with_optimized_python() -> None:
     """Optimized Python raises the same ambiguity error for both
     parents.
     """
-    script = """
+    script = dedent(
+        text="""
 from unittest.mock import MagicMock
 
 from ultimate_notion import Session
@@ -795,7 +797,8 @@ for parent_kind in ("page", "database"):
     else:
         raise RuntimeError("Ambiguous title did not raise")
     session.create_page.assert_not_called()
-"""
+    """
+    )
     result = subprocess.run(  # noqa: S603
         args=[sys.executable, "-O", "-c", script],
         check=True,
