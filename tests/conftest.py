@@ -67,7 +67,9 @@ def fixture_notion_token() -> str:
 def open_mock_session(
     *, base_url: str, token: str, directory: Path
 ) -> Session:
-    """Connect a real SDK session to the test API with explicit credentials."""
+    """Connect a real SDK session to the test API with explicit
+    credentials.
+    """
     path = directory / "notion.toml"
     path.touch()
     config = Config(
