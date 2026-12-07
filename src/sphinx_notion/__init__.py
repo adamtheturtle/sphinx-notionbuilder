@@ -296,21 +296,17 @@ class _LinkToPageNode(nodes.Element):
 
 @beartype
 class _MentionNode(nodes.Inline, nodes.TextElement):
-    """A mention created from role text or copied by Docutils."""
+    """A mention created by a Docutils role."""
 
     attribute: ClassVar[str]
     prefix: ClassVar[str] = ""
 
-    def __init__(
-        self, rawsource: str, *role_text: str, **attributes: object
-    ) -> None:
-        """Convert role text and preserve attributes on copies."""
-        if not role_text:
-            super().__init__(rawsource, "", **attributes)
-            return
-        (text,) = role_text
-        super().__init__(rawsource, f"{self.prefix}{text}", **attributes)
+    def resolve(self) -> None:
+        """Use the role text to populate the rendered mention."""
+        text = self.astext()
         self.attributes[self.attribute] = self._value(text)
+        self.children.clear()
+        self += nodes.Text(data=f"{self.prefix}{text}")
 
     def _value(self, text: str, /) -> UUID | dt.date:
         """Parse the attribute value for the mention."""
@@ -2830,6 +2826,13 @@ def _notion_register_mention_roles(
 
 
 @beartype
+def _resolve_mentions(_: Sphinx, doctree: nodes.document) -> None:
+    """Populate mention nodes before the document is translated."""
+    for node in list(doctree.findall(condition=_MentionNode)):
+        node.resolve()
+
+
+@beartype
 def _visit_strike_node(_: NotionTranslator, __: strike_node) -> None:
     """Dummy visitor for strike nodes."""
 
@@ -3250,6 +3253,8 @@ def setup(app: Sphinx) -> ExtensionMetadata:
         event="builder-inited",
         callback=_notion_register_mention_roles,
     )
+
+    _ = app.connect(event="doctree-read", callback=_resolve_mentions)
 
     _ = app.connect(event="builder-inited", callback=_make_static_dir)
 

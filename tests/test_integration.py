@@ -5707,7 +5707,7 @@ def test_notion_mention_user(
         for node in doctree.findall(condition=nodes.TextElement)
         if "user_id" in node
     )
-    shallow = type(node)(rawsource=node.rawsource, **node.attributes)
+    shallow = node.copy()
     deep = node.deepcopy()
     assert shallow["user_id"] == deep["user_id"] == user_ref.id
     assert deep.astext() == f"@{test_user_id}"
