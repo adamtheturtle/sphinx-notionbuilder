@@ -30,7 +30,7 @@ def test_meta(
     srcdir.mkdir()
     (srcdir / "conf.py").touch()
     app = make_app(srcdir=srcdir)
-    setup_result = sphinx_notion.setup(app=app)
+    setup_result = sphinx_notion.setup(app)
     pkg_version = version(distribution_name="sphinx-notionbuilder")
     assert setup_result == {
         "parallel_read_safe": True,
@@ -39,9 +39,7 @@ def test_meta(
 
     builder = builder_cls(app=app, env=app.env)
     document = docutils.utils.new_document(source_path=".")
-    translator = sphinx_notion.NotionTranslator(
-        document=document, builder=builder
-    )
+    translator = sphinx_notion.NotionTranslator(document, builder)
     translator.depart_document(node=document)
     assert translator.body == "[]"
 

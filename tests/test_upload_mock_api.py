@@ -442,6 +442,7 @@ def test_upload_with_cover_url(
 
 
 def test_upload_page_has_subpages_error(
+    *,
     respx_mock: respx.MockRouter,
     notion_session: Session,
 ) -> None:
@@ -496,6 +497,7 @@ def test_upload_can_preserve_subpages(
 
 
 def test_upload_page_has_databases_error(
+    *,
     respx_mock: respx.MockRouter,
     notion_session: Session,
 ) -> None:
@@ -527,6 +529,7 @@ def test_upload_page_has_databases_error(
 
 
 def test_upload_discussions_exist_error(
+    *,
     respx_mock: respx.MockRouter,
     notion_session: Session,
 ) -> None:
@@ -565,6 +568,7 @@ def test_upload_discussions_exist_error(
 
 
 def test_replace_cancels_for_discussion_on_unchanged_block(
+    *,
     notion_session: Session,
 ) -> None:
     """Replace treats every existing block as scheduled for deletion."""
