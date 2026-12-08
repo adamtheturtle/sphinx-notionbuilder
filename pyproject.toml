@@ -67,6 +67,7 @@ dev = [
     "doccmd==2026.9.16.1",
     "freezegun==1.5.5",
     "furo==2025.12.19",
+    "hypothesis==6.170.28",
     "import-linter==2.17",
     "interrogate==1.7.0",
     "mypy==2.4.1",
@@ -455,6 +456,7 @@ ignore_names = [
     "visit_*",
     "warning_is_error",
 ]
+ignore_decorators = [ "@stateful.rule" ]
 
 [tool.pyproject-fmt]
 indent = 4
