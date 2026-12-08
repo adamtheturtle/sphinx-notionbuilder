@@ -591,6 +591,21 @@ forbidden_modules = [
     "cloup",
 ]
 
+[[tool.importlinter.contracts]]
+id = "entry-point-free-upload"
+name = "Shared uploads stay independent of the Sphinx extension and upload command"
+type = "forbidden"
+as_packages = false
+source_modules = [
+    "sphinx_notion._upload",
+]
+forbidden_modules = [
+    "sphinx_notion",
+    "_notion_scripts",
+    "_notion_scripts.upload",
+    "sphinx",
+]
+
 [tool.fixit]
 disable = [ "fixit.rules" ]
 enable = [
