@@ -45,6 +45,7 @@ def _invoke_upload(
     cancel_on_discussion: bool,
     page_id: str | None,
     strategy: str | None,
+    notion_token: str,
 ) -> Result:
     """Invoke the upload CLI against the mock Notion API."""
     runner = CliRunner()
@@ -67,6 +68,12 @@ def _invoke_upload(
     return runner.invoke(
         cli=main,
         args=arguments,
+        env={
+            "NOTION_TOKEN": notion_token,
+            "ULTIMATE_NOTION_CONFIG": str(
+                object=blocks_file.parent / "notion.toml"
+            ),
+        },
         catch_exceptions=False,
     )
 
@@ -131,6 +138,12 @@ def test_upload_success(
             "--notification-mode",
             "default",
         ],
+        env={
+            "NOTION_TOKEN": notion_token,
+            "ULTIMATE_NOTION_CONFIG": str(
+                object=blocks_file.parent / "notion.toml"
+            ),
+        },
         catch_exceptions=False,
     )
 
@@ -158,6 +171,7 @@ def test_upload_replace_strategy_success(
     )
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id=parent_page_id,
         mock_api_base_url=mock_api_base_url,
@@ -187,6 +201,7 @@ def test_upload_page_has_subpages_error(
     )
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id="aaaa0000-0000-0000-0000-000000000001",
         mock_api_base_url=mock_api_base_url,
@@ -213,6 +228,7 @@ def test_upload_page_has_databases_error(
     )
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id="bbbb0000-0000-0000-0000-000000000001",
         mock_api_base_url=mock_api_base_url,
@@ -241,6 +257,7 @@ def test_upload_discussions_exist_error(
     )
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id="cccc0000-0000-0000-0000-000000000001",
         mock_api_base_url=mock_api_base_url,
@@ -275,6 +292,7 @@ def test_upload_with_page_id(
         page_id=parent_page_id,
     )
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id=None,
         mock_api_base_url=mock_api_base_url,
@@ -299,12 +317,14 @@ def test_upload_with_page_id(
 
 def test_upload_without_page_id_or_parent(
     *,
+    notion_token: str,
     tmp_path: Path,
 ) -> None:
     """Title matching requires a parent page or database."""
     blocks_file = _write_blocks_file(tmp_path=tmp_path, block_dicts=[])
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id=None,
         mock_api_base_url="https://example.invalid",
@@ -350,6 +370,7 @@ def test_upload_page_not_found_error(
     )
 
     result = _invoke_upload(
+        notion_token=notion_token,
         blocks_file=blocks_file,
         parent_page_id=parent_page_id,
         mock_api_base_url=mock_api_base_url,
@@ -385,6 +406,7 @@ def test_upload_ambiguous_title_error(
         side_effect=PageTitleAmbiguousError(message),
     ):
         result = _invoke_upload(
+            notion_token=notion_token,
             blocks_file=blocks_file,
             parent_page_id=parent_page_id,
             mock_api_base_url=mock_api_base_url,
