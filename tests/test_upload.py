@@ -334,7 +334,7 @@ def test_upload_page_not_found_error(
         ),
     )
 
-    # Suspend pytest capture so live logging cannot replace Click's stderr.
+    # Suspend ``pytest`` capture so live logging cannot replace ``sys.stderr``.
     with capsys.disabled():
         result = _invoke_upload(
             blocks_file=blocks_file,
