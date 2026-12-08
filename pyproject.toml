@@ -542,7 +542,9 @@ select = [ "ALL" ]
 # On Windows, ``urllib.request`` re-exports it from ``nturl2path``, so the
 # checker resolves the callable to that name on that platform.
 ignore_names = [ "nturl2path.url2pathname", "urllib.request.url2pathname" ]
-definition_paths = [ "bootstrap-sample-env.py", "sample", "sample_warnings", "src", "tests" ]
+# Local stubs mirror third-party signatures.
+extend_exclude = [ "/typings/" ]
+force_exclude = true
 
 [tool.pydocstringformatter]
 write = true
