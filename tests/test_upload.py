@@ -83,7 +83,7 @@ def _paragraph_blocks(
     ]
 
 
-def test_help(file_regression: FileRegressionFixture) -> None:
+def test_help(*, file_regression: FileRegressionFixture) -> None:
     """Expected help text is shown.
 
     This help text is defined in files.
