@@ -403,7 +403,8 @@ def _created_pages(*, route: respx.Route) -> list[dict[str, JSONValue]]:
     calls: list[Call] = list(route.calls)
     pages: list[dict[str, JSONValue]] = []
     for call in calls:
-        payload = json_object(value=json.loads(s=call.request.content))
+        decoded: object = json.loads(s=call.request.content)
+        payload = json_object(value=decoded)
         parent = json_object(value=payload["parent"])
         properties = json_object(value=payload["properties"])
         title = json_object(value=properties["title"])
@@ -417,7 +418,8 @@ def _created_pages(*, route: respx.Route) -> list[dict[str, JSONValue]]:
 
 def _append_blocks_response(request: httpx.Request, /) -> httpx.Response:
     """Return the newly appended blocks with Notion-assigned IDs."""
-    payload = json_object(value=json.loads(s=request.content))
+    decoded: object = json.loads(s=request.content)
+    payload = json_object(value=decoded)
     blocks = [
         {**json_object(value=block), "id": str(object=uuid4())}
         for block in json_array(value=payload["children"])
