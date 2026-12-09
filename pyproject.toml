@@ -200,6 +200,7 @@ lint.external = [
     "KW001",
     "NOD",
     "NTR",
+    "PATCH",
 ]
 lint.flake8-tidy-imports.banned-api."operator.attrgetter".msg = "operator.attrgetter is banned: use a lambda instead."
 lint.flake8-tidy-imports.banned-api."typing.cast".msg = """\

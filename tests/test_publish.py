@@ -1,7 +1,6 @@
 """Tests for the _publish_to_notion event callback."""
 
 import json
-import os
 import textwrap
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -159,19 +158,13 @@ def test_publish_skips_when_no_output_file(
 @contextmanager
 def _publish_environment(*, token: str, directory: Path) -> Generator[None]:
     """Set the token and configuration location for a test build."""
-    environment = {
-        "NOTION_TOKEN": token,
-        "ULTIMATE_NOTION_CONFIG": str(object=directory / "notion.toml"),
-    }
-    existing_names = os.environ.keys() & environment.keys()
-    previous = {name: os.environ[name] for name in existing_names}
-    os.environ.update(environment)
-    try:
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv(name="NOTION_TOKEN", value=token)  # noqa: PATCH001
+        monkeypatch.setenv(  # noqa: PATCH001
+            name="ULTIMATE_NOTION_CONFIG",
+            value=str(object=directory / "notion.toml"),
+        )
         yield
-    finally:
-        for name in environment:
-            del os.environ[name]
-        os.environ.update(previous)
 
 
 def test_publish_success(
