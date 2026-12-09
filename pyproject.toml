@@ -74,6 +74,7 @@ dev = [
     "mypy-strict-kwargs==2026.10.19",
     "no-defaults==2026.9.1",
     "no-tuple-returns==2026.12.7",
+    "patch-linter==1.0.0",
     "prek==0.6.0",
     "pydoclint==0.12.0",
     "pydocstringformatter==1.0.0",
@@ -91,6 +92,7 @@ dev = [
     "pytest-cov==7.1.0",
     "pytest-regressions==2.11.0",
     "pyyaml==6.0.4",
+    "responses==0.26.3",
     "ruff==0.17.6",
     # We add shellcheck-py not only for shell scripts and shell code blocks,
     # but also because having it installed means that ``actionlint-py`` will
@@ -198,6 +200,7 @@ lint.external = [
     "KW001",
     "NOD",
     "NTR",
+    "PATCH",
 ]
 lint.flake8-tidy-imports.banned-api."operator.attrgetter".msg = "operator.attrgetter is banned: use a lambda instead."
 lint.flake8-tidy-imports.banned-api."typing.cast".msg = """\

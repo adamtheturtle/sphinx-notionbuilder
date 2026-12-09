@@ -302,8 +302,7 @@ def _calculate_file_sha_from_url(
         chunks: Iterable[object] = response.iter_content(chunk_size=4096)
         for chunk in chunks:
             assert isinstance(chunk, bytes)
-            if bool(chunk):
-                sha256_hash.update(chunk)
+            sha256_hash.update(chunk)
     return sha256_hash.hexdigest()
 
 

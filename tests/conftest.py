@@ -9,6 +9,7 @@ import pytest
 import respx
 from pyprojroot import find_root, has_file
 from ultimate_notion import Session
+from ultimate_notion.config import Config, UNOCfg
 from wiremock_mock import add_wiremock_to_respx
 
 from tests._wiremock import json_object
@@ -58,11 +59,9 @@ def fixture_mock_api_base_url_fixture(
 
 
 @pytest.fixture(name="notion_token")
-def fixture_notion_token(*, monkeypatch: pytest.MonkeyPatch) -> str:
-    """Provide a token in environment variables for Ultimate Notion."""
-    token = uuid4().hex
-    monkeypatch.setenv(name="NOTION_TOKEN", value=token)
-    return token
+def fixture_notion_token() -> str:
+    """Return an isolated synthetic credential."""
+    return uuid4().hex
 
 
 @pytest.fixture(name="notion_session")
@@ -70,10 +69,19 @@ def fixture_notion_session_fixture(
     *,
     mock_api_base_url: str,
     notion_token: str,
+    tmp_path: Path,
 ) -> Iterator[Session]:
     """Provide an `ultimate_notion` session wired to the mock API."""
-    del notion_token
-    session = Session(base_url=mock_api_base_url)
+    path = tmp_path / "notion.toml"
+    path.touch()
+    config = Config(
+        ultimate_notion=UNOCfg(
+            token=notion_token,
+            cfg_path=path,
+            sync_state_dir=tmp_path,
+        ),
+    )
+    session = Session(cfg=config, base_url=mock_api_base_url)
     try:
         yield session
     finally:

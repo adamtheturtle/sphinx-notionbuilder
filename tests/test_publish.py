@@ -2,16 +2,15 @@
 
 import json
 import textwrap
-from collections.abc import Callable
-from http import HTTPStatus
-from io import BytesIO
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import patch
+from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import httpx
 import pytest
-import requests
+import responses
 import respx
 from sphinx.errors import ExtensionError
 from sphinx.testing.util import SphinxTestApp
@@ -26,7 +25,11 @@ from tests._wiremock import (
     count_page_metadata_clear_requests,
     json_array,
     json_object,
+    preferred_route,
 )
+
+if TYPE_CHECKING:
+    from respx.models import Call
 
 
 def test_publish_skips_on_exception(
@@ -152,6 +155,18 @@ def test_publish_skips_when_no_output_file(
     assert "index.json found" in app.warning.getvalue()
 
 
+@contextmanager
+def _publish_environment(*, token: str, directory: Path) -> Generator[None]:
+    """Set the token and configuration location for a test build."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv(name="NOTION_TOKEN", value=token)  # noqa: PATCH001
+        monkeypatch.setenv(  # noqa: PATCH001
+            name="ULTIMATE_NOTION_CONFIG",
+            value=str(object=directory / "notion.toml"),
+        )
+        yield
+
+
 def test_publish_success(
     *,
     make_app: Callable[..., SphinxTestApp],
@@ -164,7 +179,6 @@ def test_publish_success(
     """A Notion build with notion_publish=True uploads to the mock Notion
     API.
     """
-    del notion_token
     srcdir = tmp_path / "src"
     srcdir.mkdir()
     (srcdir / "conf.py").touch()
@@ -195,7 +209,8 @@ def test_publish_success(
         mock=respx_mock,
         page_id=parent_page_id,
     )
-    app.build()
+    with _publish_environment(token=notion_token, directory=tmp_path):
+        app.build()
     assert app.statuscode == 0
     assert (
         count_mock_requests(
@@ -278,7 +293,6 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
     """Upload nested HTML once and reuse it after its signed URL
     changes.
     """
-    del notion_token
     iframe_url = "https://example.com/frame"
     html = b"<p>Interactive artifact</p>"
     guide = tmp_path / "guide"
@@ -344,7 +358,8 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
         },
     )
 
-    app.build()
+    with _publish_environment(token=notion_token, directory=tmp_path):
+        app.build()
 
     assert app.statuscode == 0
     appended_item, appended_iframe = _appended_blocks(route=root_append)
@@ -364,18 +379,13 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
             _embed_block(block_id=html_block_id, url=refreshed_url)
         )
     )
-    response = requests.Response()
-    response.status_code = HTTPStatus.OK
-    response.raw = BytesIO(initial_bytes=html)
-    with patch.object(
-        target=requests, attribute="get", return_value=response
-    ) as download:
-        app.build(force_all=True)
+    with responses.RequestsMock() as downloads:
+        _ = downloads.get(url=refreshed_url, body=html)
+        with _publish_environment(token=notion_token, directory=tmp_path):
+            app.build(force_all=True)
 
+        assert len(downloads.calls) == 1
     assert app.statuscode == 0
-    download.assert_called_once_with(
-        url=refreshed_url, stream=True, timeout=10
-    )
     assert root_append.call_count == 1
     assert nested_append.call_count == 1
     assert (
@@ -386,10 +396,43 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
     )
 
 
+def _created_pages(*, route: respx.Route) -> list[dict[str, JSONValue]]:
+    """Read the parent and title sent in each page creation request."""
+    calls: list[Call] = list(route.calls)
+    pages: list[dict[str, JSONValue]] = []
+    for call in calls:
+        decoded: object = json.loads(s=call.request.content)
+        payload = json_object(value=decoded)
+        parent = json_object(value=payload["parent"])
+        properties = json_object(value=payload["properties"])
+        title = json_object(value=properties["title"])
+        (item,) = json_array(value=title["title"])
+        content = json_object(value=json_object(value=item)["text"])
+        pages.append(
+            {"parent": parent["page_id"], "title": content["content"]}
+        )
+    return pages
+
+
+def _append_blocks_response(request: httpx.Request, /) -> httpx.Response:
+    """Return the newly appended blocks with Notion-assigned IDs."""
+    decoded: object = json.loads(s=request.content)
+    payload = json_object(value=decoded)
+    blocks = [
+        {**json_object(value=block), "id": str(object=uuid4())}
+        for block in json_array(value=payload["children"])
+    ]
+    return httpx.Response(status_code=200, json=_block_list(*blocks))
+
+
 def test_publish_toctree_as_page_hierarchy(
     *,
     make_app: Callable[..., SphinxTestApp],
     tmp_path: Path,
+    notion_token: str,
+    mock_api_base_url: str,
+    respx_mock: respx.MockRouter,
+    parent_page_id: str,
 ) -> None:
     """Each reachable document is published under its parent."""
     srcdir = tmp_path / "src"
@@ -413,58 +456,80 @@ def test_publish_toctree_as_page_hierarchy(
         confoverrides={
             "extensions": ["sphinx_notion"],
             "notion_publish": True,
-            "notion_page_id": "root-page-id",
+            "notion_api_base_url": mock_api_base_url,
+            "notion_page_id": parent_page_id,
             "notion_page_title": "Documentation",
         },
     )
-    pages = [
-        SimpleNamespace(id="root-id", url="https://notion.test/root"),
-        SimpleNamespace(id="guide-id", url="https://notion.test/guide"),
-        SimpleNamespace(id="detail-id", url="https://notion.test/detail"),
-    ]
+    with respx_mock:
+        pages_url = f"{mock_api_base_url}/v1/pages"
+        blocks_url = f"{mock_api_base_url}/v1/blocks"
+        page_response: object = httpx.get(
+            url=f"{pages_url}/{parent_page_id}"
+        ).json()
+        template = json_object(value=page_response)
+        existing_id = str(object=uuid4())
+        existing: dict[str, JSONValue] = {
+            "object": "block",
+            "type": "child_page",
+            "id": existing_id,
+            "child_page": {"title": "Upload Title"},
+        }
+        _ = respx_mock.get(url=f"{pages_url}/{existing_id}").respond(
+            json={**template, "id": existing_id}
+        )
+        guide_id = "11440000-0000-0000-0000-000000000005"
+        detail_id = "11440000-0000-0000-0000-000000000006"
+        guide = {**template, "id": guide_id}
+        detail = {**template, "id": detail_id}
+        for page_id, page in [(guide_id, guide), (detail_id, detail)]:
+            _ = respx_mock.get(url=f"{pages_url}/{page_id}").respond(json=page)
+        for page_id in [parent_page_id, guide_id, detail_id]:
+            children_url = f"{blocks_url}/{page_id}/children"
+            _ = preferred_route(
+                mock=respx_mock, method="GET", url=children_url
+            ).respond(
+                json=_block_list(existing)
+                if page_id == parent_page_id
+                else _block_list()
+            )
+            _ = preferred_route(
+                mock=respx_mock, method="PATCH", url=children_url
+            ).mock(side_effect=_append_blocks_response)
 
-    with (
-        patch(target="sphinx_notion.Session"),
-        patch(
-            target="sphinx_notion.upload_to_notion",
+        create = preferred_route(
+            mock=respx_mock, method="POST", url=pages_url
+        ).mock(
             side_effect=[
-                *pages,
-                pages[0],
-                pages[2],
-                pages[1],
-                pages[0],
+                httpx.Response(status_code=200, json=page)
+                for page in [guide, detail, detail, guide]
             ],
-        ) as upload,
-    ):
-        app.build()
+        )
+        with _publish_environment(token=notion_token, directory=tmp_path):
+            app.build()
         assert app.statuscode == 0
-        assert upload.call_count == len(pages)
-        assert upload.call_args_list[0].kwargs["page_id"] == "root-page-id"
-        assert upload.call_args_list[0].kwargs["allow_subpages"] is True
-        assert upload.call_args_list[1].kwargs["parent_page_id"] == "root-id"
-        assert upload.call_args_list[1].kwargs["title"] == "Guide"
-        assert upload.call_args_list[1].kwargs["allow_subpages"] is True
-        assert upload.call_args_list[2].kwargs["parent_page_id"] == "guide-id"
-        assert upload.call_args_list[2].kwargs["title"] == "Detail"
-        assert upload.call_args_list[2].kwargs["allow_subpages"] is False
+        initial_pages = [
+            {"parent": parent_page_id, "title": "Guide"},
+            {"parent": guide_id, "title": "Detail"},
+        ]
+        assert _created_pages(route=create) == initial_pages
 
-        upload.reset_mock()
         app.env.toctree_includes["detail"] = ["guide", "index"]
-        _ = app.emit("build-finished", None)
+        with _publish_environment(token=notion_token, directory=tmp_path):
+            _ = app.emit("build-finished", None)
+        all_pages = [
+            *initial_pages,
+            {"parent": parent_page_id, "title": "Detail"},
+            {"parent": detail_id, "title": "Guide"},
+        ]
+        assert _created_pages(route=create) == all_pages
 
-        assert upload.call_count == len(pages)
-        assert upload.call_args_list[1].kwargs["parent_page_id"] == "root-id"
-        assert upload.call_args_list[1].kwargs["title"] == "Detail"
-        assert upload.call_args_list[2].kwargs["parent_page_id"] == "detail-id"
-        assert upload.call_args_list[2].kwargs["title"] == "Guide"
-
-        upload.reset_mock()
         app.env.toctree_includes["detail"] = list[str]()
         app.env.toctree_includes["index"].append("guide")
         (Path(app.outdir) / "guide.json").unlink()
-        _ = app.emit("build-finished", None)
-
-        assert upload.call_count == 1
+        with _publish_environment(token=notion_token, directory=tmp_path):
+            _ = app.emit("build-finished", None)
+        assert _created_pages(route=create) == all_pages
         assert "No guide.json found" in app.warning.getvalue()
 
 
@@ -478,7 +543,6 @@ def test_publish_replace_strategy(
     tmp_path: Path,
 ) -> None:
     """Automatic publishing passes its configured replace strategy."""
-    del notion_token
     srcdir = tmp_path / "src"
     srcdir.mkdir()
     (srcdir / "conf.py").touch()
@@ -511,7 +575,8 @@ def test_publish_replace_strategy(
         url_path=delete_url_path,
     )
 
-    app.build()
+    with _publish_environment(token=notion_token, directory=tmp_path):
+        app.build()
 
     assert app.statuscode == 0
     assert app.config["notion_upload_strategy"] == "replace"
@@ -541,7 +606,6 @@ def test_publish_propagates_error(
     tmp_path: Path,
 ) -> None:
     """A Notion build with a failing upload propagates the error."""
-    del notion_token
     srcdir = tmp_path / "src"
     srcdir.mkdir()
     (srcdir / "conf.py").touch()
@@ -557,6 +621,9 @@ def test_publish_propagates_error(
             "notion_api_base_url": mock_api_base_url,
         },
     )
-    with pytest.raises(expected_exception=ExtensionError) as exc_info:
+    with (
+        _publish_environment(token=notion_token, directory=tmp_path),
+        pytest.raises(expected_exception=ExtensionError) as exc_info,
+    ):
         app.build()
     assert isinstance(exc_info.value.__cause__, PageHasSubpagesError)

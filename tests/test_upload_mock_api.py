@@ -8,11 +8,11 @@ from http import HTTPStatus
 from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
-import requests
+import responses
 import respx
 from notion_client.errors import HTTPResponseError
 from ultimate_notion import ExternalFile, Session
@@ -20,7 +20,6 @@ from ultimate_notion.blocks import (
     Block,
     BulletedItem,
     Callout,
-    ChildrenMixin,
     Divider,
 )
 from ultimate_notion.blocks import File as UnoFile
@@ -48,6 +47,7 @@ from tests._wiremock import (
     count_page_metadata_clear_requests,
     json_array,
     json_object,
+    preferred_route,
 )
 
 if TYPE_CHECKING:
@@ -82,8 +82,7 @@ def _cover_clear_count(*, mock: respx.MockRouter) -> int:
         ):
             decoded: object = json.loads(s=call.request.content)
             payload = json_object(value=decoded)
-            if payload.get("cover", "missing") is None:
-                count += 1
+            count += payload.get("cover", "missing") is None
     return count
 
 
@@ -336,8 +335,10 @@ def test_upload_deletes_and_replaces_changed_blocks(
 def test_failed_file_upload_leaves_existing_blocks(
     *,
     respx_mock: respx.MockRouter,
+    tmp_path: Path,
     notion_session: Session,
     parent_page_id: str,
+    mock_api_base_url: str,
 ) -> None:
     """A failing file upload does not delete existing page blocks.
 
@@ -345,43 +346,51 @@ def test_failed_file_upload_leaves_existing_blocks(
     are deleted, so that a rejected file leaves the live page untouched
     rather than emptied.
     """
-    before_delete_count = count_mock_requests(
-        mock=respx_mock,
-        method="DELETE",
-        url_path="/v1/blocks/c02fc1d3-db8b-45c5-a222-27595b15aea7",
-    )
-    upload_error = RuntimeError("File rejected by Notion")
-    with (
-        patch.object(
-            target=notion_upload,
-            attribute="_block_with_uploaded_file",
-            side_effect=upload_error,
-        ),
-        pytest.raises(expected_exception=RuntimeError, match="File rejected"),
-    ):
-        _ = notion_upload.upload_to_notion(
-            session=notion_session,
-            blocks=[
-                UnoParagraph(text=text(text="Different content triggers sync"))
-            ],
-            page_id=None,
-            parent_page_id=parent_page_id,
-            parent_database_id=None,
-            title="Upload Title",
-            icon=None,
-            cover_path=None,
-            cover_url=None,
-            cancel_on_discussion=False,
-            strategy=UploadStrategy.DIFF,
-            allow_subpages=False,
+    image = tmp_path / "image.png"
+    _ = image.write_bytes(data=b"rejected test image")
+    delete_path = "/v1/blocks/c02fc1d3-db8b-45c5-a222-27595b15aea7"
+    with respx_mock:
+        before_delete_count = count_mock_requests(
+            mock=respx_mock, method="DELETE", url_path=delete_path
         )
+        _ = preferred_route(
+            mock=respx_mock,
+            method="POST",
+            url=f"{mock_api_base_url}/v1/file_uploads",
+        ).respond(
+            status_code=HTTPStatus.BAD_REQUEST,
+            json={
+                "object": "error",
+                "code": "validation_error",
+                "message": "File rejected",
+            },
+        )
+        with pytest.raises(
+            expected_exception=HTTPResponseError, match="File rejected"
+        ):
+            _ = notion_upload.upload_to_notion(
+                session=notion_session,
+                blocks=[UnoImage(file=ExternalFile(url=image.as_uri()))],
+                page_id=None,
+                parent_page_id=parent_page_id,
+                parent_database_id=None,
+                title="Upload Title",
+                icon=None,
+                cover_path=None,
+                cover_url=None,
+                cancel_on_discussion=False,
+                strategy=UploadStrategy.DIFF,
+                allow_subpages=False,
+            )
 
-    after_delete_count = count_mock_requests(
-        mock=respx_mock,
-        method="DELETE",
-        url_path="/v1/blocks/c02fc1d3-db8b-45c5-a222-27595b15aea7",
-    )
-    assert after_delete_count == before_delete_count
+        assert (
+            count_mock_requests(
+                mock=respx_mock,
+                method="DELETE",
+                url_path=delete_path,
+            )
+            == before_delete_count
+        )
 
 
 def test_upload_with_icon(
@@ -869,16 +878,11 @@ def test_upload_with_unchanged_cover_path(
     before_clear_count = _cover_clear_count(mock=respx_mock)
     before_upload_count = _file_upload_create_count(mock=respx_mock)
 
-    response = MagicMock(
-        spec=requests.Response,
-        iter_content=MagicMock(return_value=[b"unchanged-cover"]),
-    )
-    response.configure_mock(**{"__enter__.return_value": response})
-    with patch.object(
-        target=requests,
-        attribute="get",
-        return_value=response,
-    ) as get_cover:
+    with responses.RequestsMock() as downloads:
+        _ = downloads.get(
+            url="https://prod-files-secure.s3.us-west-2.amazonaws.com/cover.png",
+            body=b"unchanged-cover",
+        )
         _ = notion_upload.upload_to_notion(
             session=notion_session,
             blocks=[
@@ -896,11 +900,7 @@ def test_upload_with_unchanged_cover_path(
             allow_subpages=False,
         )
 
-    get_cover.assert_called_once_with(
-        url="https://prod-files-secure.s3.us-west-2.amazonaws.com/cover.png",
-        stream=True,
-        timeout=10,
-    )
+        assert len(downloads.calls) == 1
     assert _cover_clear_count(mock=respx_mock) == before_clear_count
     assert _file_upload_create_count(mock=respx_mock) == before_upload_count
 
@@ -1081,15 +1081,13 @@ def test_upload_detects_local_file_changes(
         )
     uploads_before = _file_upload_create_count(mock=respx_mock)
 
-    response = MagicMock(
-        iter_content=MagicMock(return_value=[b"image-data", b""]),
+    download_url = (
+        "https://prod-files-secure.s3.us-west-2.amazonaws.com/test.png"
     )
-    response.configure_mock(**{"__enter__.return_value": response})
-    with patch.object(
-        target=requests,
-        attribute="get",
-        return_value=response,
-    ):
+    with responses.RequestsMock(
+        assert_all_requests_are_fired=False
+    ) as downloads:
+        _ = downloads.get(url=download_url, body=b"image-data")
         for content, uploads in ((b"image-data", 0), (b"image-new!", 1)):
             _ = local_file.write_bytes(data=content)
             _ = notion_upload.upload_to_notion(
@@ -1466,23 +1464,12 @@ def test_upload_parent_block_different_children_count(
     assert after_child_append_count == before_child_append_count + 1
 
 
-def _make_html_http_error(*, status_code: int) -> HTTPResponseError:
-    """Create an HTTPResponseError with an HTML response body."""
-    return HTTPResponseError(
-        code="cloudflare_waf_block",
-        status=status_code,
-        message="Error",
-        headers=httpx.Headers(
-            headers={"content-type": "text/html; charset=utf-8"}
-        ),
-        raw_body_text="<html><body>Error</body></html>",
-    )
-
-
 def test_cloudflare_waf_block(
     *,
     notion_session: Session,
+    respx_mock: respx.MockRouter,
     parent_page_id: str,
+    mock_api_base_url: str,
 ) -> None:
     """CloudflareWAFBlockError raised when response content-type is
     text/HTML.
@@ -1492,113 +1479,120 @@ def test_cloudflare_waf_block(
         "Common triggers: path traversal, SQL keywords, XSS patterns, "
         "JNDI strings. The Notion API did not receive this request."
     )
-    with (
-        patch.object(
-            target=ChildrenMixin,
-            attribute="append",
-            side_effect=_make_html_http_error(
-                status_code=HTTPStatus.FORBIDDEN
-            ),
-        ),
-        pytest.raises(
+    with respx_mock:
+        _ = preferred_route(
+            mock=respx_mock,
+            method="PATCH",
+            url=f"{mock_api_base_url}/v1/blocks/{parent_page_id}/children",
+        ).respond(
+            status_code=HTTPStatus.FORBIDDEN,
+            headers={"content-type": "text/html; charset=utf-8"},
+            text="<html><body>Error</body></html>",
+        )
+        with pytest.raises(
             expected_exception=CloudflareWAFBlockError,
             match=(
                 f"^{re.escape(pattern=expected)}"
                 "\nNotion diff sync failed during: append blocks$"
             ),
-        ),
-    ):
-        _ = notion_upload.upload_to_notion(
-            session=notion_session,
-            blocks=[UnoParagraph(text=text(text="WAF trigger content"))],
-            page_id=None,
-            parent_page_id=parent_page_id,
-            parent_database_id=None,
-            title="Upload Title",
-            icon=None,
-            cover_path=None,
-            cover_url=None,
-            cancel_on_discussion=False,
-            strategy=UploadStrategy.DIFF,
-            allow_subpages=False,
-        )
+        ):
+            _ = notion_upload.upload_to_notion(
+                session=notion_session,
+                blocks=[UnoParagraph(text=text(text="WAF trigger content"))],
+                page_id=None,
+                parent_page_id=parent_page_id,
+                parent_database_id=None,
+                title="Upload Title",
+                icon=None,
+                cover_path=None,
+                cover_url=None,
+                cancel_on_discussion=False,
+                strategy=UploadStrategy.DIFF,
+                allow_subpages=False,
+            )
 
 
 def test_non_html_403_not_wrapped(
     *,
     notion_session: Session,
+    respx_mock: respx.MockRouter,
     parent_page_id: str,
+    mock_api_base_url: str,
 ) -> None:
     """HTTPResponseError with non-HTML body is re-raised unchanged."""
-    json_error = HTTPResponseError(
-        code="restricted_resource",
-        status=HTTPStatus.FORBIDDEN,
-        message="Restricted resource",
-        headers=httpx.Headers(headers={"content-type": "application/json"}),
-        raw_body_text='{"code": "restricted_resource"}',
-    )
-    with (
-        patch.object(
-            target=ChildrenMixin,
-            attribute="append",
-            side_effect=json_error,
-        ),
-        pytest.raises(expected_exception=HTTPResponseError),
-    ):
-        _ = notion_upload.upload_to_notion(
-            session=notion_session,
-            blocks=[UnoParagraph(text=text(text="Content"))],
-            page_id=None,
-            parent_page_id=parent_page_id,
-            parent_database_id=None,
-            title="Upload Title",
-            icon=None,
-            cover_path=None,
-            cover_url=None,
-            cancel_on_discussion=False,
-            strategy=UploadStrategy.DIFF,
-            allow_subpages=False,
+    with respx_mock:
+        _ = preferred_route(
+            mock=respx_mock,
+            method="PATCH",
+            url=f"{mock_api_base_url}/v1/blocks/{parent_page_id}/children",
+        ).respond(
+            status_code=HTTPStatus.FORBIDDEN,
+            json={
+                "object": "error",
+                "code": "restricted_resource",
+                "message": "restricted",
+            },
         )
+        with pytest.raises(expected_exception=HTTPResponseError):
+            _ = notion_upload.upload_to_notion(
+                session=notion_session,
+                blocks=[UnoParagraph(text=text(text="Content"))],
+                page_id=None,
+                parent_page_id=parent_page_id,
+                parent_database_id=None,
+                title="Upload Title",
+                icon=None,
+                cover_path=None,
+                cover_url=None,
+                cancel_on_discussion=False,
+                strategy=UploadStrategy.DIFF,
+                allow_subpages=False,
+            )
 
 
 def test_non_403_html_not_wrapped(
     *,
     notion_session: Session,
+    respx_mock: respx.MockRouter,
     parent_page_id: str,
+    mock_api_base_url: str,
 ) -> None:
     """HTTPResponseError with HTML body but non-403 status is re-
     raised.
     """
-    with (
-        patch.object(
-            target=ChildrenMixin,
-            attribute="append",
-            side_effect=_make_html_http_error(
-                status_code=HTTPStatus.BAD_GATEWAY
-            ),
-        ),
-        pytest.raises(expected_exception=HTTPResponseError),
-    ):
-        _ = notion_upload.upload_to_notion(
-            session=notion_session,
-            blocks=[UnoParagraph(text=text(text="Content"))],
-            page_id=None,
-            parent_page_id=parent_page_id,
-            parent_database_id=None,
-            title="Upload Title",
-            icon=None,
-            cover_path=None,
-            cover_url=None,
-            cancel_on_discussion=False,
-            strategy=UploadStrategy.DIFF,
-            allow_subpages=False,
+    with respx_mock:
+        _ = preferred_route(
+            mock=respx_mock,
+            method="PATCH",
+            url=f"{mock_api_base_url}/v1/blocks/{parent_page_id}/children",
+        ).respond(
+            status_code=HTTPStatus.BAD_GATEWAY,
+            headers={"content-type": "text/html; charset=utf-8"},
+            text="<html><body>Error</body></html>",
         )
+        with pytest.raises(expected_exception=HTTPResponseError):
+            _ = notion_upload.upload_to_notion(
+                session=notion_session,
+                blocks=[UnoParagraph(text=text(text="Content"))],
+                page_id=None,
+                parent_page_id=parent_page_id,
+                parent_database_id=None,
+                title="Upload Title",
+                icon=None,
+                cover_path=None,
+                cover_url=None,
+                cancel_on_discussion=False,
+                strategy=UploadStrategy.DIFF,
+                allow_subpages=False,
+            )
 
 
 def test_file_upload_waf_block_logs_body(
     *,
     notion_session: Session,
+    respx_mock: respx.MockRouter,
     parent_page_id: str,
+    mock_api_base_url: str,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1611,39 +1605,37 @@ def test_file_upload_waf_block_logs_body(
     )
 
     waf_body = "<!DOCTYPE html><html>Sorry, you have been blocked</html>"
-    waf_error = HTTPResponseError(
-        code="cloudflare_waf_block",
-        status=HTTPStatus.FORBIDDEN,
-        message="Blocked",
-        headers=httpx.Headers(
-            headers={"content-type": "text/html", "cf-ray": "abc123-LHR"}
-        ),
-        raw_body_text=waf_body,
-    )
-    with (
-        patch.object(
-            target=notion_session,
-            attribute="upload",
-            side_effect=waf_error,
-        ),
-        pytest.raises(expected_exception=CloudflareWAFBlockError),
-    ):
-        _ = notion_upload.upload_to_notion(
-            session=notion_session,
-            blocks=[UnoImage(file=ExternalFile(url=img_file.as_uri()))],
-            page_id=None,
-            parent_page_id=parent_page_id,
-            parent_database_id=None,
-            title="Upload Title",
-            icon=None,
-            cover_path=None,
-            cover_url=None,
-            cancel_on_discussion=False,
-            strategy=UploadStrategy.DIFF,
-            allow_subpages=False,
+    with respx_mock:
+        _ = preferred_route(
+            mock=respx_mock,
+            method="POST",
+            url=f"{mock_api_base_url}/v1/file_uploads",
+        ).respond(
+            status_code=HTTPStatus.FORBIDDEN,
+            headers={"content-type": "text/html", "cf-ray": "abc123-LHR"},
+            text=waf_body,
         )
+        with pytest.raises(expected_exception=CloudflareWAFBlockError):
+            _ = notion_upload.upload_to_notion(
+                session=notion_session,
+                blocks=[UnoImage(file=ExternalFile(url=img_file.as_uri()))],
+                page_id=None,
+                parent_page_id=parent_page_id,
+                parent_database_id=None,
+                title="Upload Title",
+                icon=None,
+                cover_path=None,
+                cover_url=None,
+                cancel_on_discussion=False,
+                strategy=UploadStrategy.DIFF,
+                allow_subpages=False,
+            )
 
-    (record,) = caplog.records
+    (record,) = [
+        record
+        for record in caplog.records
+        if record.name == "sphinx_notion._upload"
+    ]
     assert record.getMessage() == (
         "Notion upload of 'diagram.svg' was blocked by the Cloudflare WAF "
         "(HTTP 403, Cloudflare Ray ID: abc123-LHR). The file never reached "
@@ -1657,7 +1649,9 @@ def test_file_upload_waf_block_logs_body(
 def test_file_upload_other_http_error_logs_body(
     *,
     notion_session: Session,
+    respx_mock: respx.MockRouter,
     parent_page_id: str,
+    mock_api_base_url: str,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1668,37 +1662,37 @@ def test_file_upload_other_http_error_logs_body(
     _ = img_file.write_bytes(data=b"fake-image-data")
 
     body = '{"code": "validation_error", "message": "too large"}'
-    http_error = HTTPResponseError(
-        code="validation_error",
-        status=HTTPStatus.BAD_REQUEST,
-        message="too large",
-        headers=httpx.Headers(headers={"content-type": "application/json"}),
-        raw_body_text=body,
-    )
-    with (
-        patch.object(
-            target=notion_session,
-            attribute="upload",
-            side_effect=http_error,
-        ),
-        pytest.raises(expected_exception=HTTPResponseError),
-    ):
-        _ = notion_upload.upload_to_notion(
-            session=notion_session,
-            blocks=[UnoImage(file=ExternalFile(url=img_file.as_uri()))],
-            page_id=None,
-            parent_page_id=parent_page_id,
-            parent_database_id=None,
-            title="Upload Title",
-            icon=None,
-            cover_path=None,
-            cover_url=None,
-            cancel_on_discussion=False,
-            strategy=UploadStrategy.DIFF,
-            allow_subpages=False,
+    with respx_mock:
+        _ = preferred_route(
+            mock=respx_mock,
+            method="POST",
+            url=f"{mock_api_base_url}/v1/file_uploads",
+        ).respond(
+            status_code=HTTPStatus.BAD_REQUEST,
+            headers={"content-type": "application/json"},
+            content=body.encode(),
         )
+        with pytest.raises(expected_exception=HTTPResponseError):
+            _ = notion_upload.upload_to_notion(
+                session=notion_session,
+                blocks=[UnoImage(file=ExternalFile(url=img_file.as_uri()))],
+                page_id=None,
+                parent_page_id=parent_page_id,
+                parent_database_id=None,
+                title="Upload Title",
+                icon=None,
+                cover_path=None,
+                cover_url=None,
+                cancel_on_discussion=False,
+                strategy=UploadStrategy.DIFF,
+                allow_subpages=False,
+            )
 
-    (record,) = caplog.records
+    (record,) = [
+        record
+        for record in caplog.records
+        if record.name == "sphinx_notion._upload"
+    ]
     assert record.getMessage() == (
         "Notion upload of 'photo.png' failed: HTTP 400. "
         f"Response body:\n{body}"

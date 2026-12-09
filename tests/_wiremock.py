@@ -82,3 +82,15 @@ def count_page_metadata_clear_requests(
             ):
                 count += 1
     return count
+
+
+def preferred_route(
+    *, mock: respx.MockRouter, method: str, url: str
+) -> respx.Route:
+    """Register a scenario-specific route ahead of the shared stubs."""
+    existing = list(mock.routes)
+    mock.routes.clear()
+    route = mock.request(method=method, url=url)
+    for fallback in existing:
+        _ = mock.routes.add(route=fallback, name=fallback.name)
+    return route

@@ -2,8 +2,8 @@
 
 import json
 from pathlib import Path
-from unittest.mock import patch
 
+import httpx
 import pytest
 import respx
 from click.testing import CliRunner, Result
@@ -14,8 +14,11 @@ from ultimate_notion.blocks import (
 from ultimate_notion.rich_text import text
 
 from _notion_scripts.upload import main  # pylint: disable=import-private-name
-from sphinx_notion._upload import PageTitleAmbiguousError
-from tests._wiremock import count_page_metadata_clear_requests
+from tests._wiremock import (
+    count_page_metadata_clear_requests,
+    json_object,
+    preferred_route,
+)
 
 type _JSONValue = (
     bool | int | float | str | list[_JSONValue] | dict[str, _JSONValue] | None
@@ -367,9 +370,8 @@ def test_upload_page_not_found_error(
         )
 
     assert result.exit_code == 1
-    assert (
-        "No page found with ID '40400000-0000-0000-0000-000000000404'."
-        in result.output
+    assert "No page found with ID '40400000-0000-0000-0000-000000000404'." in (
+        result.stderr + capsys.readouterr().err
     )
 
 
@@ -377,6 +379,7 @@ def test_upload_ambiguous_title_error(
     *,
     mock_api_base_url: str,
     notion_token: str,
+    respx_mock: respx.MockRouter,
     parent_page_id: str,
     tmp_path: Path,
 ) -> None:
@@ -388,19 +391,51 @@ def test_upload_ambiguous_title_error(
         "Use --page-id to select the page to update."
     )
 
-    with patch(
-        target="_notion_scripts.upload.upload_to_notion",
-        side_effect=PageTitleAmbiguousError(message),
-    ):
-        result = _invoke_upload(
-            notion_token=notion_token,
-            blocks_file=blocks_file,
-            parent_page_id=parent_page_id,
-            mock_api_base_url=mock_api_base_url,
-            cancel_on_discussion=False,
-            page_id=None,
-            strategy=None,
+    pages_url = f"{mock_api_base_url}/v1/pages"
+    source: object = httpx.get(url=f"{pages_url}/{parent_page_id}").json()
+    original = json_object(value=source)
+    ids = [
+        "11111111-2222-3333-4444-555555555551",
+        "11111111-2222-3333-4444-555555555552",
+    ]
+    for identifier in ids:
+        _ = respx_mock.get(url=f"{pages_url}/{identifier}").respond(
+            json={**original, "id": identifier}
         )
-
+        _ = respx_mock.get(
+            url=f"{pages_url}/{identifier.replace('-', '')}"
+        ).respond(json={**original, "id": identifier})
+    _ = preferred_route(
+        mock=respx_mock,
+        method="GET",
+        url=f"{mock_api_base_url}/v1/blocks/{parent_page_id}/children",
+    ).respond(
+        json={
+            "object": "list",
+            "results": [
+                {
+                    "object": "block",
+                    "id": identifier,
+                    "type": "child_page",
+                    "child_page": {"title": "Upload Title"},
+                    "has_children": False,
+                }
+                for identifier in ids
+            ],
+            "has_more": False,
+            "next_cursor": None,
+            "type": "block",
+            "block": {},
+        }
+    )
+    result = _invoke_upload(
+        notion_token=notion_token,
+        blocks_file=blocks_file,
+        parent_page_id=parent_page_id,
+        mock_api_base_url=mock_api_base_url,
+        cancel_on_discussion=False,
+        page_id=None,
+        strategy=None,
+    )
     assert result.exit_code == 1
     assert result.output == f"Error: {message}\n"
