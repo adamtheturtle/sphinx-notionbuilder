@@ -1,7 +1,6 @@
 """Tests for the upload script."""
 
 import json
-import logging
 from pathlib import Path
 from unittest.mock import patch
 
@@ -90,7 +89,7 @@ def _paragraph_blocks(
     ]
 
 
-def test_help(file_regression: FileRegressionFixture) -> None:
+def test_help(*, file_regression: FileRegressionFixture) -> None:
     """Expected help text is shown.
 
     This help text is defined in files.
@@ -340,27 +339,13 @@ def test_upload_without_page_id_or_parent(
 
 def test_upload_page_not_found_error(
     *,
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     mock_api_base_url: str,
     notion_token: str,
     parent_page_id: str,
     tmp_path: Path,
 ) -> None:
     """A useful error is shown when no page with the given ID exists."""
-    # The missing page triggers WARNING logs from ``notion_client`` and
-    # ``ultimate_notion``. With ``log_cli`` enabled, the live-log handler in
-    # ``pytest`` suspends and resumes global capture for WARNING records,
-    # which replaces ``sys.stderr`` mid-invocation and breaks the stream
-    # capture of ``CliRunner``.  Silence the loggers so ``result.output``
-    # stays intact.  ``notion_client`` resets its own logger level on every
-    # client construction, so disable it rather than lowering its level.
-    monkeypatch.setattr(
-        target=logging.getLogger(name="notion_client"),
-        name="disabled",
-        value=True,
-    )
-    caplog.set_level(level=logging.ERROR, logger="ultimate_notion.session")
     assert notion_token != ""
     blocks_file = _write_blocks_file(
         tmp_path=tmp_path,
@@ -369,15 +354,17 @@ def test_upload_page_not_found_error(
         ),
     )
 
-    result = _invoke_upload(
-        notion_token=notion_token,
-        blocks_file=blocks_file,
-        parent_page_id=parent_page_id,
-        mock_api_base_url=mock_api_base_url,
-        page_id="40400000-0000-0000-0000-000000000404",
-        cancel_on_discussion=False,
-        strategy=None,
-    )
+    # Suspend ``pytest`` capture so live logging cannot replace ``sys.stderr``.
+    with capsys.disabled():
+        result = _invoke_upload(
+            notion_token=notion_token,
+            blocks_file=blocks_file,
+            parent_page_id=parent_page_id,
+            mock_api_base_url=mock_api_base_url,
+            page_id="40400000-0000-0000-0000-000000000404",
+            cancel_on_discussion=False,
+            strategy=None,
+        )
 
     assert result.exit_code == 1
     assert (

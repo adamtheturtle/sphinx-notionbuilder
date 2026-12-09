@@ -6,6 +6,7 @@ import subprocess
 import sys
 from http import HTTPStatus
 from pathlib import Path
+from textwrap import dedent
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -441,6 +442,7 @@ def test_upload_with_cover_url(
 
 
 def test_upload_page_has_subpages_error(
+    *,
     respx_mock: respx.MockRouter,
     notion_session: Session,
 ) -> None:
@@ -495,6 +497,7 @@ def test_upload_can_preserve_subpages(
 
 
 def test_upload_page_has_databases_error(
+    *,
     respx_mock: respx.MockRouter,
     notion_session: Session,
 ) -> None:
@@ -526,6 +529,7 @@ def test_upload_page_has_databases_error(
 
 
 def test_upload_discussions_exist_error(
+    *,
     respx_mock: respx.MockRouter,
     notion_session: Session,
 ) -> None:
@@ -564,6 +568,7 @@ def test_upload_discussions_exist_error(
 
 
 def test_replace_cancels_for_discussion_on_unchanged_block(
+    *,
     notion_session: Session,
 ) -> None:
     """Replace treats every existing block as scheduled for deletion."""
@@ -754,7 +759,8 @@ def test_ambiguous_title_is_identical_with_optimized_python() -> None:
     """Optimized Python raises the same ambiguity error for both
     parents.
     """
-    script = """
+    script = dedent(
+        text="""
 from unittest.mock import MagicMock
 
 from ultimate_notion import Session
@@ -795,7 +801,8 @@ for parent_kind in ("page", "database"):
     else:
         raise RuntimeError("Ambiguous title did not raise")
     session.create_page.assert_not_called()
-"""
+    """
+    )
     result = subprocess.run(  # noqa: S603
         args=[sys.executable, "-O", "-c", script],
         check=True,

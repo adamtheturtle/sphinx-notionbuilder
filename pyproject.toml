@@ -67,21 +67,23 @@ dev = [
     "doccmd==2026.9.16.1",
     "freezegun==1.5.5",
     "furo==2025.12.19",
+    "import-linter==2.17",
     "interrogate==1.7.0",
     "mypy==2.4.1",
     "mypy-pytest-parametrize==2026.10.5.1",
     "mypy-strict-kwargs==2026.10.19",
     "no-defaults==2026.9.1",
-    "no-tuple-returns==2026.12.6",
-    "prek==0.5.12",
+    "no-tuple-returns==2026.12.7",
+    "prek==0.6.0",
+    "pydoclint==0.12.0",
     "pydocstringformatter==1.0.0",
     "pydocstyle==6.3",
     "pygments==2.21.0",
     "pylint[spelling]==4.1.5",
     "pylint-per-file-ignores==4.0.0",
-    "pyproject-fmt==2.31.3",
+    "pyproject-fmt==2.31.4",
     "pyprojroot==0.3.0",
-    "pyrefly==1.5.0",
+    "pyrefly==1.5.2",
     "pyright==1.1.414",
     "pyroma==5.0.1",
     "pytest==9.2.0",
@@ -103,17 +105,18 @@ dev = [
     "sphinx-tabs>=3.5.0",
     "sphinxcontrib-spelling==8.0.2",
     "sphinxcontrib-text-styles==0.2.1",
-    "strict-kwargs==2026.11.14",
+    "strict-kwargs==2026.12.7.post4",
     "towncrier==26.9.0",
-    "ty==0.0.114",
+    "ty==1.1.0",
     "types-docutils==0.23.0.20261122",
     "types-requests==2.33.0.20261030",
-    "vale==3.28.1.0",
+    "vale==3.29.0.0",
     "vulture==2.16",
     "wiremock-mock==2026.10.9",
     "yamlfix==1.19.1",
     "zizmor==1.33.1",
 ]
+format-dedent = [ "format-dedent==0.2.0" ]
 release = [ "check-wheel-contents==0.6.3", "towncrier==26.9.0" ]
 sample = [
     "sphinx-design>=0.6.0",
@@ -138,6 +141,11 @@ zip-safe = false
 #
 # Code to match this is in ``conf.py``.
 version_scheme = "post-release"
+
+[tool.uv]
+# Remove this source override when the fix ships on PyPI.
+# https://github.com/15r10nk/format-dedent/issues/6
+sources.format-dedent = { git = "https://github.com/adamtheturtle/format-dedent.git", rev = "3cb0f30cf028725f32b8dcd11151e69f997f108e" }
 
 [tool.ruff]
 line-length = 79
@@ -316,6 +324,16 @@ SPELLING.spelling-private-dict-file = "spelling_private_dict.txt"
 # Tells whether to store unknown words to indicated private dictionary in
 # --spelling-private-dict-file option instead of raising a message.
 SPELLING.spelling-store-unknown-words = "no"
+
+[tool.pydoclint]
+allow-init-docstring = true
+arg-type-hints-in-docstring = false
+check-return-types = false
+check-style-mismatch = true
+check-yield-types = false
+include-stub-files = true
+skip-checking-raises = true
+style = "google"
 
 [tool.interrogate]
 fail-under = 100
@@ -517,12 +535,16 @@ ignore_names = [
 ]
 
 [tool.strict_kwargs]
+select = [ "ALL" ]
 # ``url2pathname`` had its parameter renamed from ``pathname`` to ``url`` in
 # Python 3.14 (https://github.com/python/cpython/issues/127065), so we cannot
 # use a keyword argument that works across all supported Python versions.
 # On Windows, ``urllib.request`` re-exports it from ``nturl2path``, so the
 # checker resolves the callable to that name on that platform.
 ignore_names = [ "nturl2path.url2pathname", "urllib.request.url2pathname" ]
+# Local stubs mirror third-party signatures.
+extend_exclude = [ "/typings/" ]
+force_exclude = true
 
 [tool.pydocstringformatter]
 write = true
@@ -548,3 +570,45 @@ whitelines = 1
 [tool.no_defaults]
 private_only = true
 per_file_enforcement."tests/**" = "all"
+
+[tool.importlinter]
+root_packages = [
+    "sphinx_notion",
+    "_notion_scripts",
+]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+id = "builder-without-cli"
+name = "The Notion builder and upload library stay independent of the CLI"
+type = "forbidden"
+source_modules = [
+    "sphinx_notion",
+]
+forbidden_modules = [
+    "_notion_scripts",
+    "click",
+    "cloup",
+]
+
+[[tool.importlinter.contracts]]
+id = "entry-point-free-upload"
+name = "Shared uploads stay independent of the Sphinx extension and upload command"
+type = "forbidden"
+as_packages = false
+source_modules = [
+    "sphinx_notion._upload",
+]
+forbidden_modules = [
+    "sphinx_notion",
+    "_notion_scripts",
+    "_notion_scripts.upload",
+    "sphinx",
+]
+
+[tool.fixit]
+disable = [ "fixit.rules" ]
+enable = [
+    "fixit.rules:NoNamedTuple",
+    "fixit.rules.extra:ExplicitFrozenDataclass",
+]

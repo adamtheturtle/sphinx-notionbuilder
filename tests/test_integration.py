@@ -13,6 +13,7 @@ import anstrip
 import pytest
 import ultimate_notion.blocks as uno_blocks
 from beartype import beartype
+from docutils import nodes
 from sphinx.errors import SphinxError
 from sphinx.testing.util import SphinxTestApp
 from ultimate_notion import Emoji
@@ -509,29 +510,31 @@ def test_subscript_and_superscript_preserve_child_formatting(
     tmp_path: Path,
 ) -> None:
     """Subscript and superscript preserve nested rich text formatting."""
-    conf_py_content = """
-from docutils import nodes
+    conf_py_content = textwrap.dedent(
+        text="""
+        from docutils import nodes
 
-def setup(app):
-    def nested_subscript(
-        name, rawtext, text, lineno, inliner, options={}, content=[]
-    ):
-        del name, lineno, inliner, options, content
-        node = nodes.subscript(rawtext)
-        node += nodes.strong(rawtext, text)
-        return [node], []
+        def setup(app):
+            def nested_subscript(
+                name, rawtext, text, lineno, inliner, options={}, content=[]
+            ):
+                del name, lineno, inliner, options, content
+                node = nodes.subscript(rawtext)
+                node += nodes.strong(rawtext, text)
+                return [node], []
 
-    def nested_superscript(
-        name, rawtext, text, lineno, inliner, options={}, content=[]
-    ):
-        del name, lineno, inliner, options, content
-        node = nodes.superscript(rawtext)
-        node += nodes.emphasis(rawtext, text)
-        return [node], []
+            def nested_superscript(
+                name, rawtext, text, lineno, inliner, options={}, content=[]
+            ):
+                del name, lineno, inliner, options, content
+                node = nodes.superscript(rawtext)
+                node += nodes.emphasis(rawtext, text)
+                return [node], []
 
-    app.add_role('nested-sub', nested_subscript)
-    app.add_role('nested-sup', nested_superscript)
-"""
+            app.add_role('nested-sub', nested_subscript)
+            app.add_role('nested-sup', nested_superscript)
+    """
+    )
     rst_content = """
         Nested :nested-sub:`bold` and :nested-sup:`italic` text.
     """
@@ -5689,7 +5692,7 @@ def test_notion_mention_user(
         )
     ]
 
-    _ = _assert_rst_converts_to_notion_objects(
+    app = _assert_rst_converts_to_notion_objects(
         rst_content=rst_content,
         expected_blocks=expected_blocks,
         make_app=make_app,
@@ -5699,6 +5702,17 @@ def test_notion_mention_user(
         conf_py_content="",
         confoverrides=None,
     )
+
+    doctree = app.env.get_doctree(docname="index")
+    (node,) = (
+        node
+        for node in doctree.findall(condition=nodes.TextElement)
+        if "user_id" in node
+    )
+    shallow = node.copy()
+    deep = node.deepcopy()
+    assert shallow["user_id"] == deep["user_id"] == user_ref.id
+    assert deep.astext() == f"@{test_user_id}"
 
 
 def test_notion_mention_page(
