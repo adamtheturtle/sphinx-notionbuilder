@@ -327,7 +327,7 @@ After building your documentation with the Notion builder, you can upload it to 
 
 ### Prerequisites
 
-1.  Create a Notion integration at [notion-integrations](https://www.notion.so/my-integrations)
+1. Create a Notion integration at [notion-integrations](https://www.notion.so/my-integrations)
 
 The integration token must have the following "Capabilities" set within the "Configuration" tab:
 
@@ -337,7 +337,7 @@ The integration token must have the following "Capabilities" set within the "Con
 
 In the "Access" tab, choose the pages and databases your integration can access.
 
-1.  Get your integration token and set it as an environment variable:
+1. Get your integration token and set it as an environment variable:
 
 ```console
 $ export NOTION_TOKEN="your_integration_token_here"
@@ -505,7 +505,7 @@ If you omit this setting or set it to `"default"`, Notion sends notifications as
 
 A convenience script is provided to build and publish the sample documentation to a test Notion page.
 
-1.  Create a `.env` file in the repository root with your integration token:
+1. Create a `.env` file in the repository root with your integration token:
 
     ```shell
     export NOTION_TOKEN=your_integration_token_here
@@ -513,7 +513,7 @@ A convenience script is provided to build and publish the sample documentation t
 
     This file is gitignored and will not be committed.
 
-2.  Run the script:
+2. Run the script:
 
     ```console
     $ ./publish-sample.sh
