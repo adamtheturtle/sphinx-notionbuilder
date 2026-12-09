@@ -158,7 +158,7 @@ def _configure_mock_session(
 ) -> None:
     """Use the test API session when the Sphinx build publishes."""
 
-    def session_factory(_app: SphinxTestApp, base_url: str) -> Session:
+    def session_factory(_app: SphinxTestApp, base_url: str, /) -> Session:
         """Open a Notion session for the test API selected by Sphinx."""
         return open_mock_session(
             base_url=base_url, token=token, directory=directory
@@ -400,7 +400,7 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
     )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class _TestPublishedPage:
     """A page returned by the test upload callback."""
 
@@ -408,7 +408,7 @@ class _TestPublishedPage:
     url: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class _UploadCall:
     """Page destinations selected by publication."""
 

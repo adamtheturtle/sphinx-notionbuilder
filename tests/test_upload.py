@@ -92,7 +92,7 @@ def _paragraph_blocks(
     ]
 
 
-def test_help(file_regression: FileRegressionFixture) -> None:
+def test_help(*, file_regression: FileRegressionFixture) -> None:
     """Expected help text is shown.
 
     This help text is defined in files.
@@ -357,15 +357,17 @@ def test_upload_page_not_found_error(
         ),
     )
 
-    result = _invoke_upload(
-        notion_token=notion_token,
-        blocks_file=blocks_file,
-        parent_page_id=parent_page_id,
-        mock_api_base_url=mock_api_base_url,
-        page_id="40400000-0000-0000-0000-000000000404",
-        cancel_on_discussion=False,
-        strategy=None,
-    )
+    # Suspend ``pytest`` capture so live logging cannot replace ``sys.stderr``.
+    with capsys.disabled():
+        result = _invoke_upload(
+            notion_token=notion_token,
+            blocks_file=blocks_file,
+            parent_page_id=parent_page_id,
+            mock_api_base_url=mock_api_base_url,
+            page_id="40400000-0000-0000-0000-000000000404",
+            cancel_on_discussion=False,
+            strategy=None,
+        )
 
     assert result.exit_code == 1
     assert "No page found with ID '40400000-0000-0000-0000-000000000404'." in (

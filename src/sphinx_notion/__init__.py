@@ -27,7 +27,7 @@ from beartype.door import TypeHint
 from docutils import nodes
 from docutils.nodes import NodeVisitor
 from docutils.parsers.rst import directives as rst_directives
-from docutils.parsers.rst.states import Inliner
+from docutils.parsers.rst.roles import GenericRole
 from sphinx import addnodes
 from sphinx.application import Sphinx
 from sphinx.builders.text import TextBuilder
@@ -295,23 +295,54 @@ class _LinkToPageNode(nodes.Element):
 
 
 @beartype
-class _MentionUserNode(nodes.Inline, nodes.TextElement):
+class _MentionNode(nodes.Inline, nodes.TextElement):
+    """A mention created by an inline markup role."""
+
+    attribute: ClassVar[str]
+    prefix: ClassVar[str] = ""
+
+    def resolve(self) -> None:
+        """Use the role text to populate the rendered mention."""
+        role_text = self.astext()
+        self.attributes[self.attribute] = self._value(role_text)
+        self.children.clear()
+        self += nodes.Text(data=f"{self.prefix}{role_text}")
+
+    @staticmethod
+    def _value(role_text: str, /) -> UUID | dt.date:
+        """Parse the attribute value for the mention."""
+        return UUID(hex=role_text)
+
+
+class _MentionUserNode(_MentionNode):
     """Custom node for Notion user mentions."""
 
+    attribute = "user_id"
+    prefix = "@"
 
-@beartype
-class _MentionPageNode(nodes.Inline, nodes.TextElement):
+
+class _MentionPageNode(_MentionNode):
     """Custom node for Notion page mentions."""
 
+    attribute = "page_id"
 
-@beartype
-class _MentionDatabaseNode(nodes.Inline, nodes.TextElement):
+
+class _MentionDatabaseNode(_MentionNode):
     """Custom node for Notion database mentions."""
 
+    attribute = "database_id"
 
-@beartype
-class _MentionDateNode(nodes.Inline, nodes.TextElement):
+
+class _MentionDateNode(_MentionNode):
     """Custom node for Notion date mentions."""
+
+    attribute = "date"
+
+    @staticmethod
+    @override
+    def _value(role_text: str, /) -> dt.date:
+        """Parse the date specified by the role."""
+        return dt.date.fromisoformat(role_text)
 
 
 @beartype
@@ -413,78 +444,6 @@ class _NotionHtmlDirective(sphinx_docutils.SphinxDirective):
         return [paragraph]
 
 
-type _RoleKeywordArgument = dict[str, object] | Sequence[str] | None
-type _RoleArgument = str | int | Inliner | _RoleKeywordArgument
-
-
-@beartype
-def _role_text_content(role_args: tuple[_RoleArgument, ...]) -> str:
-    """Extract text content from parser role callback arguments."""
-    text_content = role_args[2]
-    assert isinstance(text_content, str)
-    return text_content
-
-
-@beartype
-def _notion_mention_user_role(  # noqa: NTR001
-    *role_args: _RoleArgument,
-    **role_kwargs: _RoleKeywordArgument,
-) -> tuple[list[nodes.Node], list[nodes.system_message]]:
-    """Create a Notion user mention role."""
-    del role_kwargs
-    text_content = _role_text_content(role_args=role_args)
-    user_uuid = UUID(hex=text_content)
-    node = _MentionUserNode()
-    node.attributes["user_id"] = user_uuid
-    node += nodes.Text(data=f"@{text_content}")
-    return [node], []
-
-
-@beartype
-def _notion_mention_page_role(  # noqa: NTR001
-    *role_args: _RoleArgument,
-    **role_kwargs: _RoleKeywordArgument,
-) -> tuple[list[nodes.Node], list[nodes.system_message]]:
-    """Create a Notion page mention role."""
-    del role_kwargs
-    text_content = _role_text_content(role_args=role_args)
-    page_uuid = UUID(hex=text_content)
-    node = _MentionPageNode()
-    node.attributes["page_id"] = page_uuid
-    node += nodes.Text(data=text_content)
-    return [node], []
-
-
-@beartype
-def _notion_mention_database_role(  # noqa: NTR001
-    *role_args: _RoleArgument,
-    **role_kwargs: _RoleKeywordArgument,
-) -> tuple[list[nodes.Node], list[nodes.system_message]]:
-    """Create a Notion database mention role."""
-    del role_kwargs
-    text_content = _role_text_content(role_args=role_args)
-    database_uuid = UUID(hex=text_content)
-    node = _MentionDatabaseNode()
-    node.attributes["database_id"] = database_uuid
-    node += nodes.Text(data=text_content)
-    return [node], []
-
-
-@beartype
-def _notion_mention_date_role(  # noqa: NTR001
-    *role_args: _RoleArgument,
-    **role_kwargs: _RoleKeywordArgument,
-) -> tuple[list[nodes.Node], list[nodes.system_message]]:
-    """Create a Notion date mention role."""
-    del role_kwargs
-    text_content = _role_text_content(role_args=role_args)
-    date_obj = dt.date.fromisoformat(text_content)
-    node = _MentionDateNode()
-    node.attributes["date"] = date_obj
-    node += nodes.Text(data=text_content)
-    return [node], []
-
-
 @beartype
 @dataclass(frozen=True, kw_only=True)
 class _TableStructure:
@@ -498,7 +457,7 @@ class _TableStructure:
 
 @singledispatch
 @beartype
-def _process_rich_text_node(node: nodes.Node) -> Text:
+def _process_rich_text_node(node: nodes.Node, /) -> Text:
     """Create Notion rich text from a single ``docutils`` node.
 
     This is the base function for ``singledispatch``. Specific node types
@@ -516,14 +475,14 @@ def _process_rich_text_node(node: nodes.Node) -> Text:
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.line) -> Text:
+def _(node: nodes.line, /) -> Text:
     """Process line nodes by creating rich text."""
     return _create_rich_text_from_children(node=node) + "\n"
 
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.reference) -> Text:
+def _(node: nodes.reference, /) -> Text:
     """Process reference nodes by creating linked text.
 
     External references have a ``refuri`` attribute and are rendered as
@@ -576,7 +535,7 @@ def _(node: nodes.reference) -> Text:
 
 @beartype
 @_process_rich_text_node.register
-def _(node: addnodes.download_reference) -> Text:
+def _(node: addnodes.download_reference, /) -> Text:
     """Process download reference nodes.
 
     External URLs are rendered as linked text.
@@ -606,7 +565,7 @@ def _(node: addnodes.download_reference) -> Text:
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.target) -> Text:
+def _(node: nodes.target, /) -> Text:
     """
     Process target nodes by returning empty text (targets are
     skipped).
@@ -617,7 +576,7 @@ def _(node: nodes.target) -> Text:
 
 @beartype
 @_process_rich_text_node.register
-def _(node: addnodes.index) -> Text:
+def _(node: addnodes.index, /) -> Text:
     """Process index nodes within rich text by returning empty text.
 
     Index nodes appear as children of glossary term nodes but don't
@@ -629,7 +588,7 @@ def _(node: addnodes.index) -> Text:
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.title_reference) -> Text:
+def _(node: nodes.title_reference, /) -> Text:
     """Process title reference nodes by creating italic text.
 
     We match the behavior of the HTML builder here.
@@ -640,28 +599,28 @@ def _(node: nodes.title_reference) -> Text:
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.footnote_reference) -> Text:
+def _(node: nodes.footnote_reference, /) -> Text:
     """Process footnote references as bracketed numbers."""
     return text(text=f"[{node.astext()}]")
 
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.Text) -> Text:
+def _(node: nodes.Text, /) -> Text:
     """Process Text nodes by creating plain text."""
     return text(text=node.astext())
 
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.inline) -> Text:
+def _(node: nodes.inline, /) -> Text:
     """Process inline nodes by creating styled text."""
     return _create_styled_text_from_node(node=node)
 
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.subscript | nodes.superscript) -> Text:
+def _(node: nodes.subscript | nodes.superscript, /) -> Text:
     """Process vertically positioned text as plain rich text."""
     _LOGGER.warning(
         "%s text cannot be vertically positioned by the Notion builder. "
@@ -676,49 +635,49 @@ def _(node: nodes.subscript | nodes.superscript) -> Text:
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.strong) -> Text:
+def _(node: nodes.strong, /) -> Text:
     """Process strong nodes by creating bold text."""
     return _create_styled_text_from_node(node=node)
 
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.emphasis) -> Text:
+def _(node: nodes.emphasis, /) -> Text:
     """Process emphasis nodes by creating italic text."""
     return _create_styled_text_from_node(node=node)
 
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.literal) -> Text:
+def _(node: nodes.literal, /) -> Text:
     """Process literal nodes by creating code text."""
     return _create_styled_text_from_node(node=node)
 
 
 @beartype
 @_process_rich_text_node.register
-def _(node: strike_node) -> Text:
+def _(node: strike_node, /) -> Text:
     """Process strike nodes by creating strikethrough text."""
     return _create_styled_text_from_node(node=node)
 
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.paragraph) -> Text:
+def _(node: nodes.paragraph, /) -> Text:
     """Process paragraph nodes by creating styled text."""
     return _create_styled_text_from_node(node=node)
 
 
 @beartype
 @_process_rich_text_node.register
-def _(node: nodes.math) -> Text:
+def _(node: nodes.math, /) -> Text:
     """Process math nodes by creating math rich text."""
     return math(expression=node.astext())
 
 
 @beartype
 @_process_rich_text_node.register
-def _(node: _MentionUserNode) -> Text:
+def _(node: _MentionUserNode, /) -> Text:
     """Process mention user nodes by creating user mention rich text."""
     user_id: object = node.attributes["user_id"]
     assert isinstance(user_id, UUID)
@@ -732,7 +691,7 @@ def _(node: _MentionUserNode) -> Text:
 
 @beartype
 @_process_rich_text_node.register
-def _(node: _MentionPageNode) -> Text:
+def _(node: _MentionPageNode, /) -> Text:
     """Process mention page nodes by creating page mention rich text."""
     page_id: object = node.attributes["page_id"]
     assert isinstance(page_id, UUID)
@@ -746,7 +705,7 @@ def _(node: _MentionPageNode) -> Text:
 
 @beartype
 @_process_rich_text_node.register
-def _(node: _MentionDatabaseNode) -> Text:
+def _(node: _MentionDatabaseNode, /) -> Text:
     """
     Process mention database nodes by creating database mention rich
     text.
@@ -763,7 +722,7 @@ def _(node: _MentionDatabaseNode) -> Text:
 
 @beartype
 @_process_rich_text_node.register
-def _(node: _MentionDateNode) -> Text:
+def _(node: _MentionDateNode, /) -> Text:
     """Process mention date nodes by creating date mention rich text."""
     parsed_date: object = node.attributes["date"]
     assert isinstance(parsed_date, dt.date)
@@ -1129,6 +1088,7 @@ def _get_code_language(*, node: nodes.literal_block) -> CodeLang:
 @beartype
 def _process_node_to_blocks(
     node: nodes.Node,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1205,6 +1165,7 @@ def _populate_table_cells(
 @_process_node_to_blocks.register
 def _(
     node: nodes.table,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1281,6 +1242,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.paragraph,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1294,6 +1256,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: addnodes.centered,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1314,6 +1277,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.block_quote,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1332,6 +1296,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.attribution,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1345,6 +1310,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.literal_block,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1359,6 +1325,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: addnodes.productionlist,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1379,6 +1346,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.bullet_list,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1431,6 +1399,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.footnote,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1453,6 +1422,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: addnodes.hlist,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1481,6 +1451,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.enumerated_list,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1549,6 +1520,7 @@ def _create_italic_rich_text_from_children(*, node: nodes.Element) -> Text:
 @_process_node_to_blocks.register
 def _(
     node: nodes.definition_list,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1597,6 +1569,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.citation,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1619,6 +1592,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.option_list,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1648,6 +1622,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.field_list,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1677,6 +1652,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.topic,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1703,6 +1679,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.compound,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1746,6 +1723,7 @@ def _create_rich_text_from_line_block(
 @_process_node_to_blocks.register
 def _(
     node: nodes.title,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1819,6 +1797,7 @@ def _create_admonition_callout(
 @_process_node_to_blocks.register
 def _(
     node: addnodes.versionmodified,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1835,6 +1814,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.note,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1851,6 +1831,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.warning,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1870,6 +1851,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.tip,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1886,6 +1868,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.attention,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1905,6 +1888,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.caution,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1924,6 +1908,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.danger,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1943,6 +1928,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.error,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1962,6 +1948,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.hint,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1978,6 +1965,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.important,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -1997,6 +1985,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.admonition,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2037,6 +2026,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: CollapseNode,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2063,6 +2053,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: mermaid_node,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2118,6 +2109,7 @@ def _caption_with_image_target(
 @_process_node_to_blocks.register
 def _(
     node: nodes.figure,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2195,6 +2187,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.image,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2207,6 +2200,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.reference,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2227,6 +2221,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: video_node,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2258,6 +2253,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: audio_node,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2279,6 +2275,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: _PdfNode,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2303,6 +2300,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: _FileNode,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2333,6 +2331,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: _LinkToPageNode,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2353,6 +2352,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.container,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2400,6 +2400,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: reSTExample,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2414,6 +2415,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: _HtmlEmbedNode,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2428,6 +2430,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: iframe_node,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2513,6 +2516,7 @@ def _process_tabs_container(
 @_process_node_to_blocks.register
 def _(
     node: nodes.comment,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2529,6 +2533,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.math_block,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2542,6 +2547,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.rubric,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2563,6 +2569,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.target,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2576,6 +2583,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.document,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2589,6 +2597,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.line_block,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2609,6 +2618,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: nodes.transition,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2622,6 +2632,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: addnodes.index,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2639,6 +2650,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: addnodes.tabular_col_spec,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2656,6 +2668,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: autosummary_table,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2677,6 +2690,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: addnodes.glossary,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2698,6 +2712,7 @@ def _(
 @_process_node_to_blocks.register
 def _(
     node: addnodes.desc,
+    /,
     *,
     section_level: int,
 ) -> list[Block]:
@@ -2740,7 +2755,9 @@ def _(
 class NotionTranslator(NodeVisitor):
     """Translate ``docutils`` nodes to Notion JSON."""
 
-    def __init__(self, document: nodes.document, builder: TextBuilder) -> None:
+    def __init__(
+        self, document: nodes.document, builder: TextBuilder, /
+    ) -> None:
         """Initialize the translator with storage for blocks."""
         super().__init__(document=document)
         docname = builder.current_docname
@@ -2800,9 +2817,7 @@ class NotionBuilder(TextBuilder):
 
 
 @beartype
-def _notion_register_pdf_include_directive(
-    app: Sphinx,
-) -> None:
+def _notion_register_pdf_include_directive(app: Sphinx, /) -> None:
     """Register the PDF include directive."""
     if isinstance(app.builder, NotionBuilder):
         sphinx_docutils.register_directive(
@@ -2812,9 +2827,7 @@ def _notion_register_pdf_include_directive(
 
 
 @beartype
-def _notion_register_link_to_page_directive(
-    app: Sphinx,
-) -> None:
+def _notion_register_link_to_page_directive(app: Sphinx, /) -> None:
     """Register the link-to-page directive."""
     del app
     sphinx_docutils.register_directive(
@@ -2824,9 +2837,7 @@ def _notion_register_link_to_page_directive(
 
 
 @beartype
-def _notion_register_file_directive(
-    app: Sphinx,
-) -> None:
+def _notion_register_file_directive(app: Sphinx, /) -> None:
     """Register the file directive."""
     del app
     sphinx_docutils.register_directive(
@@ -2836,41 +2847,55 @@ def _notion_register_file_directive(
 
 
 @beartype
-def _notion_register_mention_roles(
-    app: Sphinx,
-) -> None:
+def _notion_register_mention_roles(app: Sphinx, /) -> None:
     """Register the mention roles."""
     del app
     sphinx_docutils.register_role(
         name="notion-mention-user",
-        role=_notion_mention_user_role,
+        role=GenericRole(
+            role_name="notion-mention-user", node_class=_MentionUserNode
+        ),
     )
     sphinx_docutils.register_role(
         name="notion-mention-page",
-        role=_notion_mention_page_role,
+        role=GenericRole(
+            role_name="notion-mention-page", node_class=_MentionPageNode
+        ),
     )
     sphinx_docutils.register_role(
         name="notion-mention-database",
-        role=_notion_mention_database_role,
+        role=GenericRole(
+            role_name="notion-mention-database",
+            node_class=_MentionDatabaseNode,
+        ),
     )
     sphinx_docutils.register_role(
         name="notion-mention-date",
-        role=_notion_mention_date_role,
+        role=GenericRole(
+            role_name="notion-mention-date", node_class=_MentionDateNode
+        ),
     )
 
 
 @beartype
-def _visit_strike_node(_: NotionTranslator, __: strike_node) -> None:
+def _resolve_mentions(_: Sphinx, doctree: nodes.document, /) -> None:
+    """Populate mention nodes before the document is translated."""
+    for node in list(doctree.findall(condition=_MentionNode)):
+        node.resolve()
+
+
+@beartype
+def _visit_strike_node(_: NotionTranslator, __: strike_node, /) -> None:
     """Dummy visitor for strike nodes."""
 
 
 @beartype
-def _depart_strike_node(_: NotionTranslator, __: strike_node) -> None:
+def _depart_strike_node(_: NotionTranslator, __: strike_node, /) -> None:
     """Dummy depart for strike nodes."""
 
 
 @beartype
-def _register_strike_node_handlers(app: Sphinx, __: Config) -> None:
+def _register_strike_node_handlers(app: Sphinx, __: Config, /) -> None:
     """Register strike_node handlers for the notion builder."""
     app.add_node(
         node=strike_node,
@@ -2880,7 +2905,7 @@ def _register_strike_node_handlers(app: Sphinx, __: Config) -> None:
 
 
 @beartype
-def _make_static_dir(app: Sphinx) -> None:
+def _make_static_dir(app: Sphinx, /) -> None:
     """
     We make the ``_static`` directory that ``sphinx-iframes``
     expects.
@@ -2890,8 +2915,7 @@ def _make_static_dir(app: Sphinx) -> None:
 
 @beartype
 def _visit_mention_user_node_html(
-    self: HTML5Translator,
-    node: _MentionUserNode,
+    self: HTML5Translator, node: _MentionUserNode, /
 ) -> None:
     """Visit a user mention node for HTML builder.
 
@@ -2906,8 +2930,7 @@ def _visit_mention_user_node_html(
 
 @beartype
 def _visit_mention_page_node_html(
-    self: HTML5Translator,
-    node: _MentionPageNode,
+    self: HTML5Translator, node: _MentionPageNode, /
 ) -> None:
     """Visit a page mention node for HTML builder.
 
@@ -2922,8 +2945,7 @@ def _visit_mention_page_node_html(
 
 @beartype
 def _visit_mention_database_node_html(
-    self: HTML5Translator,
-    node: _MentionDatabaseNode,
+    self: HTML5Translator, node: _MentionDatabaseNode, /
 ) -> None:
     """Visit a database mention node for HTML builder.
 
@@ -2938,8 +2960,7 @@ def _visit_mention_database_node_html(
 
 @beartype
 def _visit_mention_date_node_html(
-    self: HTML5Translator,
-    node: _MentionDateNode,
+    self: HTML5Translator, node: _MentionDateNode, /
 ) -> None:
     """Visit a date mention node for HTML builder.
 
@@ -2964,10 +2985,7 @@ def _optional_config_string(*, config: Config, name: str) -> str | None:
 
 
 @beartype
-def _validate_notion_config(
-    _app: Sphinx,
-    config: Config,
-) -> None:
+def _validate_notion_config(_app: Sphinx, config: Config, /) -> None:
     """Validate Notion configuration values."""
     publish = _config_value(
         config=config, name="notion_publish", expected=bool
@@ -3088,9 +3106,9 @@ class PublishedPage(Protocol):
 
 @beartype
 def publish_to_notion(
+    *,
     app: Sphinx,
     exception: Exception | None,
-    *,
     upload: Callable[..., PublishedPage] = upload_to_notion,
 ) -> None:
     """Publish documentation to Notion after build completes."""
@@ -3270,7 +3288,13 @@ def _register_notion_config(*, registrar: _ConfigRegistrar) -> None:
 
 
 @beartype
-def setup(app: Sphinx) -> ExtensionMetadata:
+def _publish_to_notion(app: Sphinx, exception: Exception | None, /) -> None:
+    """Adapt the build-finished event to the publisher."""
+    publish_to_notion(app=app, exception=exception)
+
+
+@beartype
+def setup(app: Sphinx, /) -> ExtensionMetadata:
     """Add the builder to Sphinx."""
     app.add_builder(builder=NotionBuilder)
     app.add_directive(name="notion-html", cls=_NotionHtmlDirective)
@@ -3304,10 +3328,12 @@ def setup(app: Sphinx) -> ExtensionMetadata:
         callback=_notion_register_mention_roles,
     )
 
+    _ = app.connect(event="doctree-read", callback=_resolve_mentions)
+
     _ = app.connect(event="builder-inited", callback=_make_static_dir)
 
     app.add_event(name="notion-publish-session")
-    _ = app.connect(event="build-finished", callback=publish_to_notion)
+    _ = app.connect(event="build-finished", callback=_publish_to_notion)
 
     app.add_node(
         node=_MentionUserNode,

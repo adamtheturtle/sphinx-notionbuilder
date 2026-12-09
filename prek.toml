@@ -329,6 +329,17 @@ hooks = [
     groups = ["lint-manual"]
   },
   {
+    id = "format-dedent",
+    name = "Format multiline strings with dedent",
+    entry = "uv run --isolated --python 3.14 --only-group format-dedent format-dedent --add-dedent --write --keyword-argument --line-length 79",
+    language = "python",
+    additional_dependencies = ["uv==0.13.10"],
+    types = ["python"],
+    files = { glob = "**/*.py" },
+    stages = ["pre-commit"],
+    groups = ["lint-pre-commit"],
+  },
+  {
     id = "ruff-check-fix",
     name = "Ruff check fix",
     entry = "uv run --group=dev -m ruff check --fix",
@@ -642,10 +653,53 @@ hooks = [
     entry = "uv run --group=dev no-tuple-returns",
     language = "python",
     additional_dependencies = ["uv==0.11.7"],
-    files = { glob = "src/**" },
+    files = { glob = ["src/**", "bootstrap-sample-env.py", "sample/**", "tests/**"] },
     types_or = ["python", "pyi"],
     stages = ["pre-commit"],
     groups = ["lint-pre-commit"],
     require_serial = true,
+  },
+
+  {
+    id = "import-linter",
+    name = "Import Linter",
+    entry = "uv run --group=dev lint-imports --no-cache",
+    language = "system",
+    pass_filenames = false,
+    always_run = true,
+    stages = ["pre-push"],
+    groups = ["lint-pre-push"]
+  }
+]
+
+[[repos]]
+repo = "local"
+hooks = [
+  {
+    id = "pydoclint",
+    name = "Check Python docstrings",
+    entry = "uv run --group=dev pydoclint src bootstrap-sample-env.py sample tests",
+    language = "python",
+    pass_filenames = false,
+    additional_dependencies = ["uv==0.11.7"],
+    stages = ["pre-commit"],
+    files = { glob = ["src/**", "prek.toml", ".pre-commit-config.yaml", "pyproject.toml", "bootstrap-sample-env.py", "sample/**", "tests/**"] },
+    groups = ["lint-pre-commit"],
+  },
+]
+
+[[repos]]
+repo = "local"
+hooks = [
+  {
+    id = "fixit",
+    name = "Check Python code with Fixit",
+    entry = "uv run --project .github/fixit --locked --isolated fixit lint src bootstrap-sample-env.py sample tests",
+    language = "python",
+    pass_filenames = false,
+    additional_dependencies = ["uv==0.11.7"],
+    stages = ["pre-commit"],
+    files = { glob = ["src/**", "pyproject.toml", "prek.toml", ".github/fixit/**", "bootstrap-sample-env.py", "sample/**", "tests/**"] },
+    groups = ["lint-pre-commit"],
   },
 ]
