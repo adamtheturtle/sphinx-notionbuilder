@@ -157,9 +157,7 @@ def test_publish_skips_when_no_output_file(
 
 
 @contextmanager
-def _publish_environment(
-    *, token: str, directory: Path
-) -> Generator[None, None, None]:
+def _publish_environment(*, token: str, directory: Path) -> Generator[None]:
     """Set the token and configuration location for a test build."""
     environment = {
         "NOTION_TOKEN": token,
