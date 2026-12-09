@@ -3,7 +3,7 @@
 import datetime as dt
 import json
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import singledispatch
 from importlib.metadata import version
@@ -3090,27 +3090,8 @@ def _get_toctree_parent_docnames(
     return parent_docnames
 
 
-class PublishedPage(Protocol):
-    """The page identity used to publish an entire document tree."""
-
-    @property
-    def id(self) -> object:
-        """The published page ID."""
-        ...
-
-    @property
-    def url(self) -> str:
-        """The published page URL."""
-        ...
-
-
 @beartype
-def publish_to_notion(
-    *,
-    app: Sphinx,
-    exception: Exception | None,
-    upload: Callable[..., PublishedPage] = upload_to_notion,
-) -> None:
+def _publish_to_notion(app: Sphinx, exception: Exception | None, /) -> None:
     """Publish documentation to Notion after build completes."""
     if exception is not None:
         return
@@ -3167,16 +3148,9 @@ def publish_to_notion(
     upload_strategy = _config_value(
         config=app.config, name="notion_upload_strategy", expected=str
     )
-    provided_session: object = app.emit_firstresult(
-        "notion-publish-session", api_base_url
-    )
-    session = (
-        provided_session
-        if isinstance(provided_session, Session)
-        else Session(base_url=api_base_url)
-    )
+    session = Session(base_url=api_base_url)
     try:
-        root_page = upload(
+        root_page = upload_to_notion(
             session=session,
             blocks=_load_blocks_from_file(output_file=output_file),
             page_id=page_id,
@@ -3223,7 +3197,7 @@ def publish_to_notion(
             )
             title = app.env.titles[docname].astext()
             child_docnames = child_docnames_by_parent.get(docname, [])
-            page = upload(
+            page = upload_to_notion(
                 session=session,
                 blocks=_load_blocks_from_file(output_file=doc_output_file),
                 page_id=None,
@@ -3288,12 +3262,6 @@ def _register_notion_config(*, registrar: _ConfigRegistrar) -> None:
 
 
 @beartype
-def _publish_to_notion(app: Sphinx, exception: Exception | None, /) -> None:
-    """Adapt the build-finished event to the publisher."""
-    publish_to_notion(app=app, exception=exception)
-
-
-@beartype
 def setup(app: Sphinx, /) -> ExtensionMetadata:
     """Add the builder to Sphinx."""
     app.add_builder(builder=NotionBuilder)
@@ -3332,7 +3300,6 @@ def setup(app: Sphinx, /) -> ExtensionMetadata:
 
     _ = app.connect(event="builder-inited", callback=_make_static_dir)
 
-    app.add_event(name="notion-publish-session")
     _ = app.connect(event="build-finished", callback=_publish_to_notion)
 
     app.add_node(

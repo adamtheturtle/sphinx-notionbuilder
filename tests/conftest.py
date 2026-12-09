@@ -64,22 +64,6 @@ def fixture_notion_token() -> str:
     return uuid4().hex
 
 
-def open_mock_session(
-    *, base_url: str, token: str, directory: Path
-) -> Session:
-    """Connect to the test API with explicit Notion credentials."""
-    path = directory / "notion.toml"
-    path.touch()
-    config = Config(
-        ultimate_notion=UNOCfg(
-            token=token,
-            cfg_path=path,
-            sync_state_dir=directory,
-        ),
-    )
-    return Session(cfg=config, base_url=base_url)
-
-
 @pytest.fixture(name="notion_session")
 def fixture_notion_session_fixture(
     *,
@@ -88,9 +72,16 @@ def fixture_notion_session_fixture(
     tmp_path: Path,
 ) -> Iterator[Session]:
     """Provide an `ultimate_notion` session wired to the mock API."""
-    session = open_mock_session(
-        base_url=mock_api_base_url, token=notion_token, directory=tmp_path
+    path = tmp_path / "notion.toml"
+    path.touch()
+    config = Config(
+        ultimate_notion=UNOCfg(
+            token=notion_token,
+            cfg_path=path,
+            sync_state_dir=tmp_path,
+        ),
     )
+    session = Session(cfg=config, base_url=mock_api_base_url)
     try:
         yield session
     finally:
