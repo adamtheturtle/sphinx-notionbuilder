@@ -1,8 +1,10 @@
 """Tests for the _publish_to_notion event callback."""
 
 import json
+import os
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -11,7 +13,6 @@ import httpx
 import pytest
 import responses
 import respx
-from click.testing import CliRunner
 from sphinx.errors import ExtensionError
 from sphinx.testing.util import SphinxTestApp
 from ultimate_notion.blocks import BulletedItem
@@ -155,12 +156,24 @@ def test_publish_skips_when_no_output_file(
     assert "index.json found" in app.warning.getvalue()
 
 
-def _publish_environment(*, token: str, directory: Path) -> dict[str, str]:
+@contextmanager
+def _publish_environment(
+    *, token: str, directory: Path
+) -> Generator[None, None, None]:
     """Set the token and configuration location for a test build."""
-    return {
+    environment = {
         "NOTION_TOKEN": token,
         "ULTIMATE_NOTION_CONFIG": str(object=directory / "notion.toml"),
     }
+    existing_names = os.environ.keys() & environment.keys()
+    previous = {name: os.environ[name] for name in existing_names}
+    os.environ.update(environment)
+    try:
+        yield
+    finally:
+        for name in environment:
+            del os.environ[name]
+        os.environ.update(previous)
 
 
 def test_publish_success(
@@ -205,9 +218,7 @@ def test_publish_success(
         mock=respx_mock,
         page_id=parent_page_id,
     )
-    with CliRunner().isolation(
-        env=_publish_environment(token=notion_token, directory=tmp_path),
-    ):
+    with _publish_environment(token=notion_token, directory=tmp_path):
         app.build()
     assert app.statuscode == 0
     assert (
@@ -356,9 +367,7 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
         },
     )
 
-    with CliRunner().isolation(
-        env=_publish_environment(token=notion_token, directory=tmp_path),
-    ):
+    with _publish_environment(token=notion_token, directory=tmp_path):
         app.build()
 
     assert app.statuscode == 0
@@ -381,9 +390,7 @@ def test_publish_nested_html_and_reuse_unchanged_upload(
     )
     with responses.RequestsMock() as downloads:
         _ = downloads.get(url=refreshed_url, body=html)
-        with CliRunner().isolation(
-            env=_publish_environment(token=notion_token, directory=tmp_path),
-        ):
+        with _publish_environment(token=notion_token, directory=tmp_path):
             app.build(force_all=True)
 
         assert len(downloads.calls) == 1
@@ -507,10 +514,7 @@ def test_publish_toctree_as_page_hierarchy(
                 for page in [guide, detail, detail, guide]
             ],
         )
-        environment = _publish_environment(
-            token=notion_token, directory=tmp_path
-        )
-        with CliRunner().isolation(env=environment):
+        with _publish_environment(token=notion_token, directory=tmp_path):
             app.build()
         assert app.statuscode == 0
         initial_pages = [
@@ -520,7 +524,7 @@ def test_publish_toctree_as_page_hierarchy(
         assert _created_pages(route=create) == initial_pages
 
         app.env.toctree_includes["detail"] = ["guide", "index"]
-        with CliRunner().isolation(env=environment):
+        with _publish_environment(token=notion_token, directory=tmp_path):
             _ = app.emit("build-finished", None)
         all_pages = [
             *initial_pages,
@@ -532,7 +536,7 @@ def test_publish_toctree_as_page_hierarchy(
         app.env.toctree_includes["detail"] = list[str]()
         app.env.toctree_includes["index"].append("guide")
         (Path(app.outdir) / "guide.json").unlink()
-        with CliRunner().isolation(env=environment):
+        with _publish_environment(token=notion_token, directory=tmp_path):
             _ = app.emit("build-finished", None)
         assert _created_pages(route=create) == all_pages
         assert "No guide.json found" in app.warning.getvalue()
@@ -580,9 +584,7 @@ def test_publish_replace_strategy(
         url_path=delete_url_path,
     )
 
-    with CliRunner().isolation(
-        env=_publish_environment(token=notion_token, directory=tmp_path),
-    ):
+    with _publish_environment(token=notion_token, directory=tmp_path):
         app.build()
 
     assert app.statuscode == 0
@@ -629,9 +631,7 @@ def test_publish_propagates_error(
         },
     )
     with (
-        CliRunner().isolation(
-            env=_publish_environment(token=notion_token, directory=tmp_path),
-        ),
+        _publish_environment(token=notion_token, directory=tmp_path),
         pytest.raises(expected_exception=ExtensionError) as exc_info,
     ):
         app.build()
