@@ -497,11 +497,14 @@ def test_publish_toctree_as_page_hierarchy(
                 mock=respx_mock, method="PATCH", url=children_url
             ).mock(side_effect=_append_blocks_response)
 
-        create = preferred_route(mock=respx_mock, method="POST", url=pages_url)
-        create.side_effect = [
-            httpx.Response(status_code=200, json=page)
-            for page in [guide, detail, detail, guide]
-        ]
+        create = preferred_route(
+            mock=respx_mock, method="POST", url=pages_url
+        ).mock(
+            side_effect=[
+                httpx.Response(status_code=200, json=page)
+                for page in [guide, detail, detail, guide]
+            ],
+        )
         environment = _publish_environment(
             token=notion_token, directory=tmp_path
         )
