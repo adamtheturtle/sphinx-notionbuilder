@@ -318,7 +318,8 @@ def _local_html_path(*, block: UnoEmbed) -> Path | None:
     """Read the local artifact reference stored in builder JSON."""
     url = block.url
     if url is not None and url.startswith(LOCAL_HTML_URI_PREFIX):
-        return _file_uri_to_path(uri=url)
+        file_uri = "file:" + url.removeprefix(LOCAL_HTML_URI_PREFIX)
+        return _file_uri_to_path(uri=file_uri)
     return None
 
 
