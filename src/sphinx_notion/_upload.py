@@ -46,12 +46,6 @@ _MAX_LOGGED_BODY_CHARS = 2000
 
 
 @beartype
-def _file_uri_to_path(*, uri: str) -> Path:
-    """Convert a ``file://`` URI to a :class:`Path`."""
-    return Path.from_uri(uri=uri)
-
-
-@beartype
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _MatchLengths:
     """Matching prefix/suffix lengths for block diffing."""
@@ -319,7 +313,7 @@ def _local_html_path(*, block: UnoEmbed) -> Path | None:
     url = block.url
     if url is not None and url.startswith(LOCAL_HTML_URI_PREFIX):
         file_uri = "file:" + url.removeprefix(LOCAL_HTML_URI_PREFIX)
-        return _file_uri_to_path(uri=file_uri)
+        return Path.from_uri(uri=file_uri)
     return None
 
 
@@ -394,7 +388,7 @@ def _is_existing_equivalent(
         parsed = urlparse(url=local_block.url)
         if parsed.scheme == "file":
             assert isinstance(existing_page_block, _FILE_BLOCK_TYPES)
-            local_file_path = _file_uri_to_path(uri=local_block.url)
+            local_file_path = Path.from_uri(uri=local_block.url)
             local_name: str | None
             if isinstance(local_block, UnoFile):
                 local_name = (
@@ -497,7 +491,7 @@ def _block_with_uploaded_file(*, block: Block, session: Session) -> Block:
     if isinstance(block, _FILE_BLOCK_TYPES):
         parsed = urlparse(url=block.url)
         if parsed.scheme == "file":
-            file_path = _file_uri_to_path(uri=block.url)
+            file_path = Path.from_uri(uri=block.url)
             uploaded_file = _upload_block_file(path=file_path, session=session)
 
             if isinstance(block, UnoFile):
