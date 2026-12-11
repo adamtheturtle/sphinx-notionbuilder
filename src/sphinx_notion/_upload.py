@@ -1,9 +1,3 @@
-# Pyright reports ``urllib.request.url2pathname`` as deprecated only on Windows
-# before Python 3.14. An inline suppression is therefore unnecessary on other
-# platforms and versions, where ``reportUnnecessaryTypeIgnoreComment`` rejects
-# it. Remove this file-level suppression after Pyright bundles the fix from
-# https://github.com/python/typeshed/pull/16427.
-# pyright: reportDeprecated=false
 """Upload documentation to Notion.
 
 Inspired by https://github.com/ftnext/sphinx-notion/blob/main/upload.py.
@@ -11,7 +5,6 @@ Inspired by https://github.com/ftnext/sphinx-notion/blob/main/upload.py.
 
 import hashlib
 import logging
-import urllib.request
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -55,10 +48,7 @@ _MAX_LOGGED_BODY_CHARS = 2000
 @beartype
 def _file_uri_to_path(*, uri: str) -> Path:
     """Convert a ``file://`` URI to a :class:`Path`."""
-    parsed_uri = urlparse(url=uri)
-    # Python 3.12 names this parameter ``pathname`` while newer versions name
-    # it ``url``, so no keyword works across the supported Python versions.
-    return Path(urllib.request.url2pathname(parsed_uri.path))
+    return Path.from_uri(uri=uri)
 
 
 @beartype

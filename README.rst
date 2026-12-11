@@ -530,7 +530,7 @@ It creates the linked page and database under a parent page shared with your int
    :target: https://github.com/adamtheturtle/sphinx-notionbuilder/actions
 .. |PyPI| image:: https://badge.fury.io/py/Sphinx-Notion-Builder.svg
    :target: https://badge.fury.io/py/Sphinx-Notion-Builder
-.. |minimum-python-version| replace:: 3.11
+.. |minimum-python-version| replace:: 3.13
 
 .. _atsphinx-audioplayer: https://github.com/atsphinx/atsphinx-audioplayer
 .. _notion-integrations: https://www.notion.so/my-integrations
