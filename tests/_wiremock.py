@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeIs
 
 from beartype import beartype
 from beartype.door import TypeHint
-from typing_extensions import TypeIs
 
 if TYPE_CHECKING:
     import respx

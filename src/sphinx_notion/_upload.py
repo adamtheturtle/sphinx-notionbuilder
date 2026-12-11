@@ -1,9 +1,3 @@
-# Pyright reports ``urllib.request.url2pathname`` as deprecated only on Windows
-# before Python 3.14. An inline suppression is therefore unnecessary on other
-# platforms and versions, where ``reportUnnecessaryTypeIgnoreComment`` rejects
-# it. Remove this file-level suppression after Pyright bundles the fix from
-# https://github.com/python/typeshed/pull/16427.
-# pyright: reportDeprecated=false
 """Upload documentation to Notion.
 
 Inspired by https://github.com/ftnext/sphinx-notion/blob/main/upload.py.
@@ -11,7 +5,6 @@ Inspired by https://github.com/ftnext/sphinx-notion/blob/main/upload.py.
 
 import hashlib
 import logging
-import urllib.request
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -50,15 +43,6 @@ _FILE_BLOCK_TYPES = (UnoImage, UnoVideo, UnoAudio, uno_blocks.PDF, UnoFile)
 # large HTML documents, so we cap the output to keep logs readable while
 # still including the diagnostic content (e.g. the Cloudflare Ray ID).
 _MAX_LOGGED_BODY_CHARS = 2000
-
-
-@beartype
-def _file_uri_to_path(*, uri: str) -> Path:
-    """Convert a ``file://`` URI to a :class:`Path`."""
-    parsed_uri = urlparse(url=uri)
-    # Python 3.12 names this parameter ``pathname`` while newer versions name
-    # it ``url``, so no keyword works across the supported Python versions.
-    return Path(urllib.request.url2pathname(parsed_uri.path))
 
 
 @beartype
@@ -328,7 +312,8 @@ def _local_html_path(*, block: UnoEmbed) -> Path | None:
     """Read the local artifact reference stored in builder JSON."""
     url = block.url
     if url is not None and url.startswith(LOCAL_HTML_URI_PREFIX):
-        return _file_uri_to_path(uri=url)
+        file_uri = "file:" + url.removeprefix(LOCAL_HTML_URI_PREFIX)
+        return Path.from_uri(uri=file_uri)
     return None
 
 
@@ -403,7 +388,7 @@ def _is_existing_equivalent(
         parsed = urlparse(url=local_block.url)
         if parsed.scheme == "file":
             assert isinstance(existing_page_block, _FILE_BLOCK_TYPES)
-            local_file_path = _file_uri_to_path(uri=local_block.url)
+            local_file_path = Path.from_uri(uri=local_block.url)
             local_name: str | None
             if isinstance(local_block, UnoFile):
                 local_name = (
@@ -506,7 +491,7 @@ def _block_with_uploaded_file(*, block: Block, session: Session) -> Block:
     if isinstance(block, _FILE_BLOCK_TYPES):
         parsed = urlparse(url=block.url)
         if parsed.scheme == "file":
-            file_path = _file_uri_to_path(uri=block.url)
+            file_path = Path.from_uri(uri=block.url)
             uploaded_file = _upload_block_file(path=file_path, session=session)
 
             if isinstance(block, UnoFile):
