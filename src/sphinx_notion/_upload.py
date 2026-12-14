@@ -11,13 +11,14 @@ from enum import Enum
 from functools import cache
 from http import HTTPStatus
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO, TypeGuard
+from typing import TYPE_CHECKING, BinaryIO, Literal
 from urllib.parse import urlparse
 
 import requests
 import ultimate_notion.blocks as uno_blocks
 from beartype import beartype
 from notion_client.errors import HTTPResponseError
+from trycast import checkcast
 from ultimate_notion import Emoji, ExternalFile, NotionFile, Session
 from ultimate_notion.blocks import Audio as UnoAudio
 from ultimate_notion.blocks import Block, ChildDatabase, ChildPage, ParentBlock
@@ -203,11 +204,6 @@ def _upload_file(
     return uploaded_file
 
 
-def is_json_array(value: object, /) -> TypeGuard[list[object]]:
-    """Check that a decoded JSON value is an array."""
-    return isinstance(value, list)
-
-
 @beartype
 def _block_without_children(
     *,
@@ -216,21 +212,23 @@ def _block_without_children(
     """Return a copy of a block without children."""
     serialized_block = block.obj_ref.serialize_for_api()
     if block.has_children:
-        block_type = serialized_block["type"]
-        assert isinstance(block_type, str)
-        block_fields = serialized_block[block_type]
-        assert isinstance(block_fields, dict)
+        block_type = checkcast(str, serialized_block["type"])
+        block_fields = checkcast(
+            dict[str, object], serialized_block[block_type]
+        )
         _ = block_fields.pop("children", None)
 
     # Delete the ID, else the block will have the children from Notion.
     if "id" in serialized_block:
         del serialized_block["id"]
 
-    block_without_children = Block.wrap_obj_ref(
-        UnoObjAPIBlock.model_validate(obj=serialized_block)
+    block_without_children = checkcast(
+        ParentBlock,
+        Block.wrap_obj_ref(
+            UnoObjAPIBlock.model_validate(obj=serialized_block)
+        ),
     )
-    assert isinstance(block_without_children, ParentBlock)
-    assert len(block_without_children.blocks) == 0
+    _ = checkcast(Literal[0], len(block_without_children.blocks))
     return block_without_children
 
 
@@ -247,17 +245,17 @@ def _block_with_replaced_children(
     """
     serialized_block = block.obj_ref.serialize_for_api()
     block_type = unwrap(obj=block.obj_ref.type)
-    block_fields = serialized_block[block_type]
-    assert isinstance(block_fields, dict)
+    block_fields = checkcast(dict[str, object], serialized_block[block_type])
     block_fields["children"] = [
         serialize_block_with_children(block=child) for child in children
     ]
 
-    rebuilt_block = Block.wrap_obj_ref(
-        UnoObjAPIBlock.model_validate(obj=serialized_block)
+    return checkcast(
+        ParentBlock,
+        Block.wrap_obj_ref(
+            UnoObjAPIBlock.model_validate(obj=serialized_block)
+        ),
     )
-    assert isinstance(rebuilt_block, ParentBlock)
-    return rebuilt_block
 
 
 @beartype
@@ -285,8 +283,7 @@ def _calculate_file_sha_from_url(
         response.raise_for_status()
         chunks: Iterable[object] = response.iter_content(chunk_size=4096)
         for chunk in chunks:
-            assert isinstance(chunk, bytes)
-            sha256_hash.update(chunk)
+            sha256_hash.update(checkcast(bytes, chunk))
     return sha256_hash.hexdigest()
 
 
@@ -381,13 +378,13 @@ def _is_existing_equivalent(
     if isinstance(local_block, UnoEmbed):
         path = _local_html_path(block=local_block)
         if path is not None:
-            assert isinstance(existing_page_block, UnoEmbed)
-            return _uploaded_html_matches(block=existing_page_block, path=path)
+            existing_embed = checkcast(UnoEmbed, existing_page_block)
+            return _uploaded_html_matches(block=existing_embed, path=path)
 
     if isinstance(local_block, _FILE_BLOCK_TYPES):
         parsed = urlparse(url=local_block.url)
         if parsed.scheme == "file":
-            assert isinstance(existing_page_block, _FILE_BLOCK_TYPES)
+            existing_file = checkcast(type(local_block), existing_page_block)
             local_file_path = Path.from_uri(uri=local_block.url)
             local_name: str | None
             if isinstance(local_block, UnoFile):
@@ -400,29 +397,29 @@ def _is_existing_equivalent(
                 local_name = local_block.file_info.name
 
             return (
-                isinstance(existing_page_block.file_info, NotionFile)
-                and existing_page_block.file_info.name == local_name
-                and existing_page_block.file_info.caption
+                isinstance(existing_file.file_info, NotionFile)
+                and existing_file.file_info.name == local_name
+                and existing_file.file_info.caption
                 == local_block.file_info.caption
                 and _files_match(
-                    existing_file_url=existing_page_block.file_info.url,
+                    existing_file_url=existing_file.file_info.url,
                     local_file_path=local_file_path,
                 )
             )
     elif isinstance(existing_page_block, ParentBlock):
-        assert isinstance(local_block, ParentBlock)
+        local_parent = checkcast(ParentBlock, local_block)
         existing_page_block_without_children = _block_without_children(
             block=existing_page_block,
         )
 
         local_block_without_children = _block_without_children(
-            block=local_block,
+            block=local_parent,
         )
 
         if (
             existing_page_block_without_children
             != local_block_without_children
-        ) or (len(existing_page_block.blocks) != len(local_block.blocks)):
+        ) or (len(existing_page_block.blocks) != len(local_parent.blocks)):
             return False
 
         return all(
@@ -432,7 +429,7 @@ def _is_existing_equivalent(
             )
             for (existing_child_block, local_child_block) in zip(
                 existing_page_block.blocks,
-                local_block.blocks,
+                local_parent.blocks,
                 strict=False,
             )
         )

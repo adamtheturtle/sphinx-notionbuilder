@@ -48,6 +48,7 @@ dependencies = [
     "sphinxcontrib-mermaid>=1.0.0",
     "sphinxcontrib-video>=0.4.0",
     "sphinxnotes-strike>=2.0",
+    "trycast>=2.0.0",
     "ultimate-notion>=0.12.0,<0.13",
     "unopt>=0.3.0",
 ]
@@ -109,6 +110,7 @@ dev = [
     "sphinxcontrib-text-styles==0.2.1",
     "strict-kwargs==2026.12.7.post4",
     "towncrier==26.9.0",
+    "trycast==2.0.0",
     "ty==1.4.0",
     "types-docutils==0.23.0.20261122",
     "types-requests==2.33.0.20261030",
@@ -170,8 +172,6 @@ lint.ignore = [
     # Ignore too many arguments; some functions genuinely need their
     # independently meaningful keyword-only parameters.
     "PLR0913",
-    # We use asserts for type narrowing.
-    "S101",
 ]
 lint.explicit-preview-rules = true
 lint.per-file-ignores."doccmd_*/doccmd_*.py" = [

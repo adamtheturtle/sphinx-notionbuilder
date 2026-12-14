@@ -10,6 +10,7 @@ from pathlib import Path
 import click
 import cloup
 from beartype import beartype
+from trycast import checkcast
 from ultimate_notion import Session
 from ultimate_notion.blocks import Block
 from ultimate_notion.obj_api.blocks import Block as UnoObjAPIBlock
@@ -22,7 +23,6 @@ from sphinx_notion._upload import (
     PageNotFoundError,
     PageTitleAmbiguousError,
     UploadStrategy,
-    is_json_array,
     upload_to_notion,
 )
 
@@ -155,8 +155,8 @@ def main(
         if notion_api_base_url is not None
         else Session()
     )
-    decoded: object = json.loads(s=file.read_text(encoding="utf-8"))
-    assert is_json_array(decoded)
+    raw_decoded: object = json.loads(s=file.read_text(encoding="utf-8"))
+    decoded = checkcast(list[object], raw_decoded)
     blocks = [
         Block.wrap_obj_ref(UnoObjAPIBlock.model_validate(obj=details))
         for details in decoded

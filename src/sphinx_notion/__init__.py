@@ -13,7 +13,6 @@ from typing import (
     Literal,
     Protocol,
     Self,
-    TypeGuard,
     override,
     runtime_checkable,
 )
@@ -23,7 +22,6 @@ import bs4
 import ultimate_notion.blocks as uno_blocks
 from atsphinx.audioplayer.nodes import audio as audio_node
 from beartype import beartype
-from beartype.door import TypeHint
 from docutils import nodes
 from docutils.nodes import NodeVisitor
 from docutils.parsers.rst import directives as rst_directives
@@ -57,6 +55,7 @@ from sphinxcontrib.mermaid import (  # pyright: ignore[reportMissingTypeStubs]
 )
 from sphinxcontrib.video import video_node
 from sphinxnotes.strike import strike_node
+from trycast import checkcast
 from ultimate_notion import Emoji, Session
 from ultimate_notion.blocks import Audio as UnoAudio
 from ultimate_notion.blocks import Block
@@ -120,7 +119,6 @@ from sphinx_notion._upload import (
     LOCAL_HTML_URI_PREFIX,
     NotificationMode,
     UploadStrategy,
-    is_json_array,
     upload_to_notion,
 )
 
@@ -213,17 +211,11 @@ class _PdfNode(nodes.raw):  # pylint: disable=too-many-ancestors
     """Custom PDF node for Notion PDF blocks."""
 
 
-def _is_string_list(value: object, /) -> TypeGuard[list[str]]:
-    """Check the style classes supplied by a document node."""
-    return TypeHint(hint=list[str]).is_bearable(obj=value)
-
-
 @beartype
 def _string_attribute(*, node: nodes.Element, name: str) -> str:
     """Return a string-valued document node attribute."""
     value: object = node.attributes[name]
-    assert isinstance(value, str)
-    return value
+    return checkcast(str, value)
 
 
 @beartype
@@ -231,9 +223,7 @@ def _build_environment(*, node: nodes.Element) -> BuildEnvironment:
     """Return the Sphinx environment attached to a document node."""
     document = unwrap(obj=node.document)
     settings: Mapping[str, object] = vars(document.settings)
-    environment = settings["env"]
-    assert isinstance(environment, BuildEnvironment)
-    return environment
+    return checkcast(BuildEnvironment, settings["env"])
 
 
 @beartype
@@ -245,20 +235,11 @@ class _VideoSource:
     media_type: str
     is_remote: bool
 
-    @staticmethod
-    def _has_expected_shape(
-        value: object, /
-    ) -> TypeGuard[list[tuple[str, str, bool]]]:
-        """Return whether a value is a list of video source triples."""
-        return TypeHint(hint=list[tuple[str, str, bool]]).is_bearable(
-            obj=value
-        )
-
     @classmethod
     def from_node(cls, *, node: video_node) -> Self:
         """Create a source from the primary source on the node."""
-        sources: object = node.attributes["sources"]
-        assert cls._has_expected_shape(sources)
+        raw_sources: object = node.attributes["sources"]
+        sources = checkcast(list[tuple[str, str, bool]], raw_sources)
         location, media_type, is_remote = sources[0]
         return cls(
             location=location,
@@ -500,8 +481,7 @@ def _(node: nodes.reference, /) -> Text:
         if isinstance(target_node, nodes.citation):
             return text(text=node.astext())
 
-    link_url: object = node.attributes.get("refuri")
-    assert isinstance(link_url, (str, type(None)))
+    link_url = checkcast(str | None, node.attributes.get("refuri"))
     if link_url is None:
         _LOGGER.warning(
             "Internal reference links (e.g., from autosummary) are not "
@@ -522,8 +502,8 @@ def _(node: nodes.reference, /) -> Text:
         )
         return text(text=node.astext())
 
-    link_text: object = node.attributes.get("name", link_url)
-    assert isinstance(link_text, str)
+    raw_link_text: object = node.attributes.get("name", link_url)
+    link_text = checkcast(str, raw_link_text)
 
     return text(
         text=link_text,
@@ -543,8 +523,7 @@ def _(node: addnodes.download_reference, /) -> Text:
     Local file references are rendered as plain text with a warning,
     since Notion does not support file:// URIs.
     """
-    link_url: object = node.attributes.get("refuri")
-    assert isinstance(link_url, (str, type(None)))
+    link_url = checkcast(str | None, node.attributes.get("refuri"))
     if link_url is None:
         _LOGGER.warning(
             "Local file download references are not supported by the "
@@ -680,8 +659,8 @@ def _(node: nodes.math, /) -> Text:
 @_process_rich_text_node.register
 def _(node: _MentionUserNode, /) -> Text:
     """Process mention user nodes by creating user mention rich text."""
-    user_id: object = node.attributes["user_id"]
-    assert isinstance(user_id, UUID)
+    raw_user_id: object = node.attributes["user_id"]
+    user_id = checkcast(UUID, raw_user_id)
     user_ref = UserRef(id=user_id)
     mention_obj = MentionUser.build_mention_from(
         user=user_ref,
@@ -694,8 +673,8 @@ def _(node: _MentionUserNode, /) -> Text:
 @_process_rich_text_node.register
 def _(node: _MentionPageNode, /) -> Text:
     """Process mention page nodes by creating page mention rich text."""
-    page_id: object = node.attributes["page_id"]
-    assert isinstance(page_id, UUID)
+    raw_page_id: object = node.attributes["page_id"]
+    page_id = checkcast(UUID, raw_page_id)
     page_obj_ref = ObjectRef(id=page_id)
     mention_obj = MentionPage.build_mention_from(
         page=page_obj_ref,
@@ -711,8 +690,8 @@ def _(node: _MentionDatabaseNode, /) -> Text:
     Process mention database nodes by creating database mention rich
     text.
     """
-    database_id: object = node.attributes["database_id"]
-    assert isinstance(database_id, UUID)
+    raw_database_id: object = node.attributes["database_id"]
+    database_id = checkcast(UUID, raw_database_id)
     database_obj_ref = ObjectRef(id=database_id)
     mention_obj = MentionDatabase.build_mention_from(
         db=database_obj_ref,
@@ -725,8 +704,8 @@ def _(node: _MentionDatabaseNode, /) -> Text:
 @_process_rich_text_node.register
 def _(node: _MentionDateNode, /) -> Text:
     """Process mention date nodes by creating date mention rich text."""
-    parsed_date: object = node.attributes["date"]
-    assert isinstance(parsed_date, dt.date)
+    raw_parsed_date: object = node.attributes["date"]
+    parsed_date = checkcast(dt.date, raw_parsed_date)
     date_range = DateRange.build(dt_spec=parsed_date)
 
     mention_obj = MentionDate.build_mention_from(
@@ -743,8 +722,8 @@ def _create_styled_text_from_node(*, node: nodes.Element) -> Text:
     This helper function handles the complex styling logic that was
     previously inline in the main function.
     """
-    classes: object = node.attributes.get("classes", [])
-    assert _is_string_list(classes)
+    raw_classes: object = node.attributes.get("classes", [])
+    classes = checkcast(list[str], raw_classes)
     bg_color = _background_color_from_css_classes(classes=classes)
     text_color = _color_from_css_classes(classes=classes)
 
@@ -892,18 +871,18 @@ def _extract_table_structure(
                 if isinstance(stub_value, int) and stub_value != 0:
                     stub_columns += 1
             case nodes.thead():
-                for row in tgroup_child.children:
-                    assert isinstance(row, nodes.row)
-                    header_rows.append(row)
+                header_rows.extend(
+                    checkcast(list[nodes.row], tgroup_child.children)
+                )
             case nodes.tbody():
-                for row in tgroup_child.children:
-                    assert isinstance(row, nodes.row)
-                    body_rows.append(row)
+                body_rows.extend(
+                    checkcast(list[nodes.row], tgroup_child.children)
+                )
             case _:
                 raise AssertionError
 
-    number_of_columns: object = tgroup.attributes["cols"]
-    assert isinstance(number_of_columns, (str, int))
+    raw_number_of_columns: object = tgroup.attributes["cols"]
+    number_of_columns = checkcast(str | int, raw_number_of_columns)
     return _TableStructure(
         header_rows=header_rows,
         body_rows=body_rows,
@@ -1136,17 +1115,16 @@ def _populate_table_cells(
     table_has_spans = False
     for row_index, row in enumerate(iterable=rows):
         column_index = 0
-        for entry in row.children:
-            assert isinstance(entry, nodes.entry)
+        for entry in checkcast(list[nodes.entry], row.children):
             while (row_index, column_index) in occupied_cells:
                 column_index += 1
 
             source = _cell_source_node(entry=entry)
             rich_text = _create_rich_text_from_children(node=source)
-            extra_rows: object = entry.attributes.get("morerows", 0)
-            assert isinstance(extra_rows, (str, int))
-            extra_columns: object = entry.attributes.get("morecols", 0)
-            assert isinstance(extra_columns, (str, int))
+            raw_extra_rows: object = entry.attributes.get("morerows", 0)
+            extra_rows = checkcast(str | int, raw_extra_rows)
+            raw_extra_columns: object = entry.attributes.get("morecols", 0)
+            extra_columns = checkcast(str | int, raw_extra_columns)
             row_span = int(extra_rows) + 1
             column_span = int(extra_columns) + 1
             if row_span > 1 or column_span > 1:
@@ -1356,8 +1334,7 @@ def _(
     blocks.
     """
     result: list[Block] = []
-    for list_item in node.children:
-        assert isinstance(list_item, nodes.list_item)
+    for list_item in checkcast(list[nodes.list_item], node.children):
         first_child = list_item.children[0]
         if isinstance(first_child, nodes.paragraph):
             paragraph = first_child
@@ -1372,15 +1349,11 @@ def _(
                 _ = bulleted_item_block.append(blocks=child_blocks)
             result.append(bulleted_item_block)
         else:
-            assert isinstance(first_child, checkbox_label), (
-                first_child.line,
-                first_child.source,
-            )
-            label_text_node = list_item.children[1]
+            first_child = checkcast(checkbox_label, first_child)
+            label_text_node = checkcast(nodes.paragraph, list_item.children[1])
             # Get the checked state from the checkbox_label node
-            checked: object = first_child.attributes.get("checked", False)
-            assert isinstance(checked, bool)
-            assert isinstance(label_text_node, nodes.paragraph)
+            raw_checked: object = first_child.attributes.get("checked", False)
+            checked = checkcast(bool, raw_checked)
             rich_text = _create_rich_text_from_children(
                 node=label_text_node,
             )
@@ -1405,8 +1378,7 @@ def _(
     section_level: int,
 ) -> list[Block]:
     """Process footnote bodies as numbered bulleted items."""
-    label_node = node.children[0]
-    assert isinstance(label_node, nodes.label)
+    label_node = checkcast(nodes.label, node.children[0])
     footnote_item = UnoBulletedItem(
         text=text(text=f"[{label_node.astext()}]", bold=True)
     )
@@ -1436,8 +1408,7 @@ def _(
         location=node,
     )
     result: list[Block] = []
-    for column in node.children:
-        assert isinstance(column, addnodes.hlistcol)
+    for column in checkcast(list[addnodes.hlistcol], node.children):
         for child in column.children:
             result.extend(
                 _process_node_to_blocks(
@@ -1462,8 +1433,7 @@ def _(
     blocks.
     """
     result: list[Block] = []
-    for list_item in node.children:
-        assert isinstance(list_item, nodes.list_item)
+    for list_item in checkcast(list[nodes.list_item], node.children):
         first_child = list_item.children[0]
         if isinstance(first_child, nodes.paragraph):
             paragraph = first_child
@@ -1478,15 +1448,11 @@ def _(
                 _ = block.append(blocks=child_blocks)
             result.append(block)
         else:
-            assert isinstance(first_child, checkbox_label), (
-                first_child.line,
-                first_child.source,
-            )
-            label_text_node = list_item.children[1]
+            first_child = checkcast(checkbox_label, first_child)
+            label_text_node = checkcast(nodes.paragraph, list_item.children[1])
             # Get the checked state from the checkbox_label node
-            checked: object = first_child.attributes.get("checked", False)
-            assert isinstance(checked, bool)
-            assert isinstance(label_text_node, nodes.paragraph)
+            raw_checked: object = first_child.attributes.get("checked", False)
+            checked = checkcast(bool, raw_checked)
             rich_text = _create_rich_text_from_children(
                 node=label_text_node,
             )
@@ -1511,8 +1477,7 @@ def _create_italic_rich_text_from_children(*, node: nodes.Element) -> Text:
     """
     rich_text = _create_rich_text_from_children(node=node)
     for rt in rich_text.rich_texts:
-        annotations = rt.obj_ref.annotations
-        assert isinstance(annotations, Annotations)
+        annotations = checkcast(Annotations, rt.obj_ref.annotations)
         annotations.italic = True
     return rich_text
 
@@ -1533,19 +1498,17 @@ def _(
     appended to the term with colons and rendered in italic.
     """
     result: list[Block] = []
-    for list_item in node.children:
-        assert isinstance(list_item, nodes.definition_list_item)
-
-        term_node = list_item.children[0]
-        assert isinstance(term_node, nodes.term)
+    for list_item in checkcast(
+        list[nodes.definition_list_item], node.children
+    ):
+        term_node = checkcast(nodes.term, list_item.children[0])
 
         classifier_nodes = [
             child
             for child in list_item.children
             if isinstance(child, nodes.classifier)
         ]
-        definition_node = list_item.children[-1]
-        assert isinstance(definition_node, nodes.definition)
+        definition_node = checkcast(nodes.definition, list_item.children[-1])
 
         rich_text = _create_rich_text_from_children(node=term_node)
         for classifier_node in classifier_nodes:
@@ -1575,8 +1538,7 @@ def _(
     section_level: int,
 ) -> list[Block]:
     """Process bibliography entries as labeled bulleted items."""
-    label_node = node.children[0]
-    assert isinstance(label_node, nodes.label)
+    label_node = checkcast(nodes.label, node.children[0])
     citation_item = UnoBulletedItem(
         text=text(text=f"[{label_node.astext()}]", bold=True)
     )
@@ -1599,12 +1561,9 @@ def _(
 ) -> list[Block]:
     """Process command options as bullets with nested descriptions."""
     result: list[Block] = []
-    for list_item in node.children:
-        assert isinstance(list_item, nodes.option_list_item)
-        option_group = list_item.children[0]
-        description = list_item.children[1]
-        assert isinstance(option_group, nodes.option_group)
-        assert isinstance(description, nodes.description)
+    for list_item in checkcast(list[nodes.option_list_item], node.children):
+        option_group = checkcast(nodes.option_group, list_item.children[0])
+        description = checkcast(nodes.description, list_item.children[1])
 
         bulleted_item = UnoBulletedItem(
             text=text(text=option_group.astext(), code=True)
@@ -1629,12 +1588,9 @@ def _(
 ) -> list[Block]:
     """Process custom fields as labeled bullets with nested bodies."""
     result: list[Block] = []
-    for field in node.children:
-        assert isinstance(field, nodes.field)
-        field_name = field.children[0]
-        field_body = field.children[1]
-        assert isinstance(field_name, nodes.field_name)
-        assert isinstance(field_body, nodes.field_body)
+    for field in checkcast(list[nodes.field], node.children):
+        field_name = checkcast(nodes.field_name, field.children[0])
+        field_body = checkcast(nodes.field_body, field.children[1])
 
         bulleted_item = UnoBulletedItem(
             text=text(text=field_name.astext(), bold=True)
@@ -1661,8 +1617,7 @@ def _(
     if "contents" in node["classes"]:
         return [UnoTableOfContents()]
 
-    title_node = node.children[0]
-    assert isinstance(title_node, nodes.title)
+    title_node = checkcast(nodes.title, node.children[0])
     callout = UnoCallout(
         text=_create_rich_text_from_children(node=title_node),
     )
@@ -1712,9 +1667,8 @@ def _create_rich_text_from_line_block(
             rich_text += text(text="  " * indentation_level)
             rich_text += _process_rich_text_node(child)
         else:
-            assert isinstance(child, nodes.line_block)
             rich_text += _create_rich_text_from_line_block(
-                node=child,
+                node=checkcast(nodes.line_block, child),
                 indentation_level=indentation_level + 1,
             )
     return rich_text
@@ -2000,8 +1954,7 @@ def _(
 
     # Extract the title from the first child (admonitions always have title
     # as first child)
-    title_node = node.children[0]
-    assert isinstance(title_node, nodes.title)
+    title_node = checkcast(nodes.title, node.children[0])
     title_text = title_node.astext()
     # All remaining children become nested blocks
     content_children = node.children[1:]
@@ -2034,8 +1987,7 @@ def _(
     """Process collapse nodes by creating Notion ToggleItem blocks."""
     del section_level
 
-    summary_node = node.children[0]
-    assert isinstance(summary_node, CollapseSummaryNode)
+    summary_node = checkcast(CollapseSummaryNode, node.children[0])
     toggle_text = _create_rich_text_from_children(node=summary_node)
     toggle_block = UnoToggleItem(text=toggle_text)
 
@@ -2162,8 +2114,7 @@ def _(
             )
             continue
         if isinstance(child, nodes.reference):
-            image_node = child.children[0]
-            assert isinstance(image_node, nodes.image)
+            image_node = checkcast(nodes.image, child.children[0])
             target_url = _string_attribute(node=child, name="refuri")
             blocks.append(
                 _create_image_block(
@@ -2206,8 +2157,7 @@ def _(
 ) -> list[Block]:
     """Process a block-level linked image as a captioned image block."""
     del section_level
-    image_node = node.children[0]
-    assert isinstance(image_node, nodes.image)
+    image_node = checkcast(nodes.image, node.children[0])
     target_url = _string_attribute(node=node, name="refuri")
     caption = _caption_with_image_target(
         caption=None,
@@ -2336,8 +2286,8 @@ def _(
     This handles nodes created by our custom NotionLinkToPageDirective.
     """
     del section_level
-    page_id: object = node.attributes["page_id"]
-    assert isinstance(page_id, UUID)
+    raw_page_id: object = node.attributes["page_id"]
+    page_id = checkcast(UUID, raw_page_id)
     page_ref = PageRef(page_id=page_id)
     obj_link_to_page = ObjLinkToPage(link_to_page=page_ref)
 
@@ -2360,8 +2310,8 @@ def _(
         and isinstance(node.children[1], nodes.literal_block)
     ):
         caption_node, literal_node = node.children
-        assert isinstance(caption_node, nodes.caption)
-        assert isinstance(literal_node, nodes.literal_block)
+        caption_node = checkcast(nodes.caption, caption_node)
+        literal_node = checkcast(nodes.literal_block, literal_node)
         caption_rich_text = _create_rich_text_from_children(node=caption_node)
 
         code_text = _create_rich_text_from_children(node=literal_node)
@@ -2375,8 +2325,8 @@ def _(
             )
         ]
 
-    classes: object = node.attributes.get("classes", [])
-    assert _is_string_list(classes)
+    raw_classes: object = node.attributes.get("classes", [])
+    classes = checkcast(list[str], raw_classes)
     if "sphinx-tabs" in classes or "sd-tab-set" in classes:
         return _process_tabs_container(
             node=node,
@@ -2450,8 +2400,7 @@ def _process_rest_example_container(
     Process a ``rest-example`` container by creating nested callout
     blocks.
     """
-    rst_source_node = node.children[0]
-    assert isinstance(rst_source_node, nodes.literal_block)
+    rst_source_node = checkcast(nodes.literal_block, node.children[0])
     output_nodes = node.children[1:]
     code_blocks = _process_node_to_blocks(rst_source_node, section_level=1)
 
@@ -2491,7 +2440,7 @@ def _process_tabs_container(
     panels: list[nodes.Element] = []
     for tab_node in node.children:
         label_node, panel_node = tab_node.children
-        assert isinstance(panel_node, nodes.Element)
+        panel_node = checkcast(nodes.Element, panel_node)
         labels.append(label_node.astext())
         panels.append(panel_node)
 
@@ -2554,8 +2503,7 @@ def _(
     del section_level
     rich_text = _create_rich_text_from_children(node=node)
     for rt in rich_text.rich_texts:
-        annotations = rt.obj_ref.annotations
-        assert isinstance(annotations, Annotations)
+        annotations = checkcast(Annotations, rt.obj_ref.annotations)
         annotations.bold = True
     return [UnoParagraph(text=rich_text)]
 
@@ -2916,8 +2864,8 @@ def _visit_mention_user_node_html(
 
     Renders as a link to the Notion user page.
     """
-    user_id: object = node.attributes["user_id"]
-    assert isinstance(user_id, UUID)
+    raw_user_id: object = node.attributes["user_id"]
+    user_id = checkcast(UUID, raw_user_id)
     url = f"https://www.notion.so/{user_id.hex}"
     self.body.append(f'<a href="{url}">@{user_id}</a>')
     raise nodes.SkipNode
@@ -2931,8 +2879,8 @@ def _visit_mention_page_node_html(
 
     Renders as a link to the Notion page.
     """
-    page_id: object = node.attributes["page_id"]
-    assert isinstance(page_id, UUID)
+    raw_page_id: object = node.attributes["page_id"]
+    page_id = checkcast(UUID, raw_page_id)
     url = f"https://www.notion.so/{page_id.hex}"
     self.body.append(f'<a href="{url}">{page_id}</a>')
     raise nodes.SkipNode
@@ -2946,8 +2894,8 @@ def _visit_mention_database_node_html(
 
     Renders as a link to the Notion database.
     """
-    database_id: object = node.attributes["database_id"]
-    assert isinstance(database_id, UUID)
+    raw_database_id: object = node.attributes["database_id"]
+    database_id = checkcast(UUID, raw_database_id)
     url = f"https://www.notion.so/{database_id.hex}"
     self.body.append(f'<a href="{url}">{database_id}</a>')
     raise nodes.SkipNode
@@ -2968,15 +2916,13 @@ def _visit_mention_date_node_html(
 def _config_value[T](*, config: Config, name: str, expected: type[T]) -> T:
     """Read and validate a Sphinx configuration value."""
     value: object = config[name]
-    assert isinstance(value, expected)
-    return value
+    return checkcast(expected, value)
 
 
 def _optional_config_string(*, config: Config, name: str) -> str | None:
     """Read a string setting that can be unset."""
     value: object = config[name]
-    assert isinstance(value, (str, type(None)))
-    return value
+    return checkcast(str | None, value)
 
 
 @beartype
@@ -3034,8 +2980,8 @@ def _validate_notion_config(_app: Sphinx, config: Config, /) -> None:
 @beartype
 def _load_blocks_from_file(*, output_file: Path) -> list[Block]:
     """Load Notion blocks from a builder output file."""
-    decoded: object = json.loads(s=output_file.read_text(encoding="utf-8"))
-    assert is_json_array(decoded)
+    raw_decoded: object = json.loads(s=output_file.read_text(encoding="utf-8"))
+    decoded = checkcast(list[object], raw_decoded)
     return [
         Block.wrap_obj_ref(UnoObjAPIBlock.model_validate(obj=details))
         for details in decoded
