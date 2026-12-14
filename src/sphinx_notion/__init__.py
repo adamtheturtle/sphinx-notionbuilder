@@ -114,6 +114,7 @@ from ultimate_notion.obj_api.objects import (
 )
 from ultimate_notion.rich_text import Text, math, text
 from ultimate_notion.utils import serialize_block_with_children
+from unopt import unwrap
 
 from sphinx_notion._upload import (
     LOCAL_HTML_URI_PREFIX,
@@ -228,8 +229,8 @@ def _string_attribute(*, node: nodes.Element, name: str) -> str:
 @beartype
 def _build_environment(*, node: nodes.Element) -> BuildEnvironment:
     """Return the Sphinx environment attached to a document node."""
-    assert node.document is not None
-    settings: Mapping[str, object] = vars(node.document.settings)
+    document = unwrap(obj=node.document)
+    settings: Mapping[str, object] = vars(document.settings)
     environment = settings["env"]
     assert isinstance(environment, BuildEnvironment)
     return environment
@@ -494,8 +495,8 @@ def _(node: nodes.reference, /) -> Text:
     """
     refid: object = node.attributes.get("refid")
     if isinstance(refid, str):
-        assert node.document is not None
-        target_node = node.document.ids.get(refid)
+        document = unwrap(obj=node.document)
+        target_node = document.ids.get(refid)
         if isinstance(target_node, nodes.citation):
             return text(text=node.astext())
 
@@ -2072,7 +2073,6 @@ def _create_image_block(
     """Create a Notion image block from a Sphinx image node."""
     image_url = _string_attribute(node=node, name="uri")
 
-    assert node.document is not None
     if "://" not in image_url:
         env = _build_environment(node=node)
         abs_path = Path(env.srcdir) / image_url
@@ -2233,7 +2233,6 @@ def _(
     if source.is_remote:
         video_url = source.location
     else:
-        assert node.document is not None
         env = _build_environment(node=node)
         abs_path = Path(env.srcdir) / source.location
         video_url = abs_path.as_uri()
@@ -2262,7 +2261,6 @@ def _(
 
     audio_url = _string_attribute(node=node, name="uri")
 
-    assert node.document is not None
     if "://" not in audio_url:
         env = _build_environment(node=node)
         abs_path = Path(env.srcdir) / audio_url
@@ -2288,7 +2286,6 @@ def _(
     pdf_url = _string_attribute(node=node, name="uri")
 
     if "://" not in pdf_url:
-        assert node.document is not None
         env = _build_environment(node=node)
         abs_path = Path(env.srcdir) / pdf_url
         pdf_url = abs_path.as_uri()
@@ -2313,7 +2310,6 @@ def _(
     file_url = _string_attribute(node=node, name="uri")
 
     if "://" not in file_url:
-        assert node.document is not None
         env = _build_environment(node=node)
         abs_path = Path(env.srcdir) / file_url
         file_url = abs_path.as_uri()
@@ -2440,8 +2436,7 @@ def _(
     soup = bs4.BeautifulSoup(markup=node.rawsource, features="html.parser")
     iframes = soup.find_all(name="iframe")
     (iframe,) = iframes
-    url = iframe.get(key="src")
-    assert url is not None
+    url = unwrap(obj=iframe.get(key="src"))
     return [UnoEmbed(url=str(object=url))]
 
 

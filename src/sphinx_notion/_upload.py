@@ -30,6 +30,7 @@ from ultimate_notion.file import UploadedFile
 from ultimate_notion.obj_api.blocks import Block as UnoObjAPIBlock
 from ultimate_notion.page import Page
 from ultimate_notion.utils import serialize_block_with_children
+from unopt import unwrap
 
 if TYPE_CHECKING:
     from ultimate_notion.database import DataSource
@@ -245,8 +246,7 @@ def _block_with_replaced_children(
     whose ``append`` is restricted, such as Tabs, Columns and Table.
     """
     serialized_block = block.obj_ref.serialize_for_api()
-    block_type = block.obj_ref.type
-    assert block_type is not None
+    block_type = unwrap(obj=block.obj_ref.type)
     block_fields = serialized_block[block_type]
     assert isinstance(block_fields, dict)
     block_fields["children"] = [
@@ -808,9 +808,9 @@ def upload_to_notion(
             parent = session.get_page(page_ref=parent_page_id)
             subpages = parent.subpages
         else:
-            assert parent_database_id is not None
-            _LOGGER.info("Fetching parent database '%s'", parent_database_id)
-            parent = session.get_ds(ds_ref=parent_database_id)
+            database_id = unwrap(obj=parent_database_id)
+            _LOGGER.info("Fetching parent database '%s'", database_id)
+            parent = session.get_ds(ds_ref=database_id)
             subpages = parent.get_all_pages().to_pages()
 
         pages_matching_title = [
