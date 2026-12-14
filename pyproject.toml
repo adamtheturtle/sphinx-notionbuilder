@@ -49,6 +49,7 @@ dependencies = [
     "sphinxcontrib-video>=0.4.0",
     "sphinxnotes-strike>=2.0",
     "ultimate-notion>=0.12.0,<0.13",
+    "unopt>=0.3.0",
 ]
 urls.Source = "https://github.com/adamtheturtle/sphinx-notionbuilder"
 scripts.notion-upload = "_notion_scripts.upload:main"
@@ -111,6 +112,7 @@ dev = [
     "ty==1.4.0",
     "types-docutils==0.23.0.20261122",
     "types-requests==2.33.0.20261030",
+    "unopt==0.3.0",
     "vale==3.29.0.0",
     "vulture==2.16",
     "wiremock-mock==2026.10.9",
