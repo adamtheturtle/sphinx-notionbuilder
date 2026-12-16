@@ -108,7 +108,7 @@ dev = [
     "sphinx-tabs>=3.5.0",
     "sphinxcontrib-spelling==8.0.2",
     "sphinxcontrib-text-styles==0.2.1",
-    "strict-kwargs==2026.12.7.post4",
+    "strict-kwargs==2026.12.12",
     "towncrier==26.9.0",
     "trycast==2.0.0",
     "ty==1.4.0",
