@@ -367,6 +367,7 @@ hooks = [
     id = "format-dedent",
     priority = 159,
     name = "Format multiline strings with dedent",
+    # Install only the formatter so this hook can run without building the project.
     entry = "uv run --isolated --python 3.14 --only-group format-dedent format-dedent --add-dedent --write --keyword-argument --line-length 79",
     language = "python",
     additional_dependencies = ["uv==0.14.0"],
@@ -543,6 +544,7 @@ hooks = [
     id = "linkcheck",
     priority = 610,
     name = "linkcheck",
+    # All sample builds use the Sphinx plugins in the sample group and load sample.env.
     entry = "bash -c 'set -a && source sample.env && set +a && uv run --group=sample sphinx-build -W -b linkcheck sample build-sample/'",
     language = "python",
     types_or = ["rst", "markdown"],
@@ -728,7 +730,8 @@ hooks = [
     priority = 510,
     name = "Import Linter",
     entry = "uv run --group=dev lint-imports --no-cache",
-    language = "system",
+    language = "python",
+    additional_dependencies = ["uv==0.14.0"],
     pass_filenames = false,
     always_run = true,
     stages = ["pre-push"],
@@ -760,6 +763,7 @@ hooks = [
     id = "fixit",
     priority = 510,
     name = "Check Python code with Fixit",
+    # Fixit requires Click <8.2. Its own lockfile keeps that cap out of dev.
     entry = "uv run --project .github/fixit --locked --isolated fixit lint src bootstrap-sample-env.py sample tests",
     language = "python",
     pass_filenames = false,
